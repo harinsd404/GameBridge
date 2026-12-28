@@ -1,0 +1,193 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor final class Model: ObservableObject {
+    @Published var library = Library()
+    @Published var useMac = UserDefaults.standard.object(forKey: "useMacSteam") as? Bool ?? MacSteam.enabled {
+        didSet { UserDefaults.standard.set(useMac,forKey:"useMacSteam"); refresh() }
+    }
+    @Published var macReady = MacSteam.enabled && MacSteam.engineInstalled
+    var clientTitle: String { useMac ? "Mac용 Steam" : "Windows용 Steam" }
+    @Published var states: [String:GameState] = [:]
+    @Published var notice = ""
+    @Published var failure: String?
+    @Published var free = ""
+    @Published var checking = false
+    @Published var showAdd = false
+    @Published var toRemove: Game?
+    @Published var filter = ""
+    private var writeAllowed = true
+    private var ticket = UUID()
+    private var lastLaunch = Date.distantPast
+
+    init() {
+        if FileManager.default.fileExists(atPath: Runtime.store.path) {
+            do { library = try JSONDecoder().decode(Library.self, from: Data(contentsOf: Runtime.store)) }
+            catch {
+                writeAllowed = false
+                failure = "저장된 게임 목록을 읽지 못했습니다. 원본을 보호하기 위해 이번에는 변경 사항을 저장하지 않습니다."
+            }
+        }
+        refresh()
+    }
+    func refresh() {
+        var next = library
+        let ready = MacSteam.enabled && MacSteam.engineInstalled
+        if ready != macReady { macReady = ready }
+        let current = next.update(from: useMac ? MacSteam.scan(games:next.games) : Manifest.scan(in: Runtime.apps))
+        if current != states { states = current }
+        if next != library { library = next; save() }
+        if let capacity = try? Runtime.root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity {
+            let label = ByteCountFormatter.string(fromByteCount: Int64(capacity), countStyle: .file)
+            if free != label { free = label }
+        }
+    }
+    func save() {
+        guard writeAllowed else { return }
+        do {
+            try FileManager.default.createDirectory(at: Runtime.root, withIntermediateDirectories: true)
+            try JSONEncoder().encode(library).write(to: Runtime.store, options: .atomic)
+        } catch { failure = "목록을 저장할 수 없습니다. " + error.localizedDescription }
+    }
+    func message(_ s: String) {
+        let id = UUID()
+        ticket = id
+        notice = s
+        DispatchQueue.main.asyncAfter(deadline: .now()+7) { if self.ticket == id { self.notice = "" } }
+    }
+    func addSteam(_ id: UInt32, _ name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = (library.games + Game.featuredGames).first { $0.steam == id }
+        let game = Game(title:title.isEmpty ? previous?.title ?? "Steam \(id)" : title, steam: id)
+        library.insert(game)
+        filter = ""
+        save()
+        refresh()
+        message("\(game.title) 바로가기를 저장했습니다.")
+    }
+    func remove(_ game: Game) {
+        library.remove(game)
+        save()
+        filter = ""
+        message("목록에서만 삭제했습니다. 게임 파일은 그대로 남아 있습니다.")
+    }
+    func pickFile(replacing old: Game? = nil) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = ["exe","msi"].compactMap { UTType(filenameExtension: $0) }
+        panel.allowsMultipleSelection = old == nil
+        panel.prompt = "추가"
+        panel.message = "신뢰할 수 있는 Windows 게임이나 설치 파일을 선택하세요. 원본 위치에서 실행됩니다."
+        guard panel.runModal() == .OK else { return }
+        if let old { library.remove(old) }
+        addFiles(panel.urls)
+    }
+    func addFiles(_ urls: [URL]) {
+        var count = 0
+        for url in urls where url.isFileURL && ["exe","msi"].contains(url.pathExtension.lowercased()) {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+            library.insert(Game(title: url.deletingPathExtension().lastPathComponent, file: url.standardizedFileURL))
+            count += 1
+        }
+        guard count > 0 else { failure = "확장자가 .exe 또는 .msi인 파일을 선택하세요."; return }
+        filter = ""
+        save()
+        refresh()
+        message("Windows 파일 \(count)개를 추가했습니다. 원본 파일을 옮기면 다시 지정해 주세요.")
+    }
+
+    func run(_ command: Runtime.Command, label: String, steam: Bool = true, test: Bool = false) {
+        guard Runtime.installed else { failure = "Wine을 찾지 못했습니다. GameBridge 폴더의 설치 안내를 확인하세요."; return }
+        if steam && !Runtime.steamInstalled { failure = "Windows용 Steam을 찾지 못했습니다. GameBridge 폴더의 설치 안내를 확인하세요."; return }
+        guard Date().timeIntervalSince(lastLaunch) > 1.2 else { return }
+        lastLaunch = Date()
+        if test { checking = true }
+        do {
+            try command.start { [weak self] status in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if test {
+                        self.checking = false
+                        if status == 0 { self.message("그래픽 테스트 통과 · 64비트 DirectX 11 장치를 만들었습니다.") }
+                        else { self.failure = "DirectX 11 테스트를 완료하지 못했습니다. 로그 폴더에서 GameBridge.log를 확인하세요." }
+                    } else if status != 0 && !(steam && status == 42) && status != 3010 {
+                        self.failure = "프로그램이 종료 코드 \(status)로 끝났습니다. 로그 폴더에서 GameBridge.log를 확인하세요."
+                    }
+                }
+            }
+            message(label)
+            if steam && !command.args.contains("-shutdown") { SteamWindow.bringForward() }
+        } catch {
+            checking = false
+            failure = "실행할 수 없습니다. " + error.localizedDescription
+        }
+    }
+    func native(_ request: MacSteam.Request, label: String) {
+        guard MacSteam.enabled, MacSteam.engineInstalled else {
+            failure = "Mac용 Steam 연결을 확인하세요. 설정에서 Proton-ish를 열어 Steam과 Highball의 설치 상태를 확인할 수 있습니다."
+            return
+        }
+        guard Date().timeIntervalSince(lastLaunch) > 1.2 else { return }
+        lastLaunch = Date()
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open([request.address], withApplicationAt:MacSteam.launcher, configuration:config) { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let error { self.failure = "Steam을 열 수 없습니다. " + error.localizedDescription }
+                else { self.message(label) }
+            }
+        }
+    }
+    func play(_ game: Game) {
+        refresh()
+        let state = states[game.id] ?? .available
+        if state == .missing { pickFile(replacing: game); return }
+        if useMac, let id = game.steam {
+            let label: String
+            switch state {
+            case .available, .missing: label = "Mac용 Steam에 \(game.title) 설치를 요청했어요. Steam에서 설치를 확인하세요."
+            case .installing: label = "Steam 다운로드 목록을 여는 중입니다."
+            case .ready: label = "Mac용 Steam에 \(game.title) 실행을 요청했습니다."
+            }
+            native(.action(for:id,state:state), label:label)
+            return
+        }
+        guard let cmd = Runtime.Command.launch(game, state) else { failure = "이 바로가기를 실행할 수 없습니다."; return }
+        if game.steam != nil {
+            let text: String
+            switch state {
+            case .available: text = "Steam에 \(game.title) 설치를 요청했습니다. 로그인 후 설치 위치를 확인하세요."
+            case .installing: text = "Steam 다운로드 목록을 여는 중입니다."
+            default: text = "Steam에서 \(game.title) 실행을 요청했습니다."
+            }
+            run(cmd, label:text)
+        } else { run(cmd, label:"\(game.title) 실행을 요청했습니다.", steam:false) }
+    }
+    func openSteam() {
+        if useMac { native(.library, label:"Mac용 Steam 라이브러리를 여는 중입니다.") }
+        else { run(.client(), label:"Windows용 Steam을 여는 중입니다. 처음에는 로그인이 필요해요.") }
+    }
+    func details(_ id:UInt32) {
+        if useMac { native(.details(id), label:"Mac용 Steam 라이브러리를 여는 중입니다.") }
+        else { run(.client(["--","steam://nav/games/details/\(id)"]),label:"Steam 라이브러리를 여는 중입니다.") }
+    }
+    func test() { run(.init([Runtime.probe.path], at:Runtime.probe.deletingLastPathComponent()), label:"DirectX 11을 확인하고 있습니다.", steam:false, test:true) }
+    func storePage(_ id: UInt32) {
+        if useMac { native(.store(id), label:"Mac용 Steam 상점을 여는 중입니다.") }
+        else { run(.client(["--","steam://store/\(id)"]), label:"Steam 상점 페이지를 여는 중입니다.") }
+    }
+    var items: [Game] { library.games.filter { filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) } }
+    var prompt: String {
+        if checking { return "DirectX 11을 확인하고 있습니다." }
+        if !notice.isEmpty { return notice }
+        if useMac {
+            if !macReady { return "톱니바퀴 메뉴에서 Proton-ish를 열고 설치 상태를 확인하세요." }
+            return "Mac용 Steam 계정을 사용합니다. 설치 버튼을 누른 뒤 Steam에서 다운로드를 확인하세요."
+        }
+        if library.games.contains(where: { $0.steam != nil && states[$0.id] == .ready }) {
+            return "Windows용 Steam에 설치한 게임은 자동으로 목록에 추가돼요."
+        }
+        return "처음이라면 Windows용 Steam에 로그인한 뒤, 보유한 게임의 설치 버튼을 누르세요."
+    }
+}
