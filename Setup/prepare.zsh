@@ -1,12 +1,12 @@
 #!/bin/zsh -f
-# GameBridge 1.1.0 | per-user Mac Steam setup. No sudo, GUI scripting or login data.
+# GameBridge 1.2.0 | per-user Mac Steam setup. No sudo, GUI scripting or login data.
 emulate -LR zsh
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 022
-version=1.1.0
+version=1.2.0
 release="https://github.com/somonox/GameBridge/releases/download/v$version"
-gb_sha=99bf4df802ae283cba90a1d089314a8a33ebf81ac5d609937b3750763b1bfaaf
+gb_sha=2c8915146e7a15d93e0e14ea7e4933087133201d2608a007713fbf568afe462d
 pi_sha=815caf3b57dffc64186e27a290833bad175e3b7d94d1eb7b1b75ed7071d2ff9d
 helper_sha=67cc74c4f184d70f373afd3b962979965f23247523942e994961f2ed613f45ed
 manifest_sha=47e81d6fd3e5f594f2a805d39e5982817b60a9e19a7521f2b3c51dfbbe3f5cc8
@@ -122,6 +122,8 @@ download_gb() {
   fi
   ditto -x -k "$scratch/app.zip" "$scratch/gb"
   signed_app "$scratch/gb/GameBridge.app" local.gamebridge.launcher || fail "GameBridge 파일 확인 실패"
+  [[ "$(info "$scratch/gb/GameBridge.app" CFBundleShortVersionString)" == "$version" ]] ||
+    fail "GameBridge 앱과 설치 프로그램의 버전이 다릅니다."
 }
 check_helper() {
   local payload="$1/Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload"
@@ -228,9 +230,10 @@ prepare_launcher() {
       fail "같은 이름의 다른 앱을 교체하지 않았습니다."
     if [[ "$(info "$gamebridge" CFBundleShortVersionString)" == "$version" ]] &&
        signed_app "$gamebridge" local.gamebridge.launcher; then return 0; fi
-    if [[ "$(info "$gamebridge" CFBundleShortVersionString)" != 1.0 ]]; then
-      fail "다른 버전이 설치돼 있습니다. 기존 GameBridge를 보존했습니다."
-    fi
+    case "$(info "$gamebridge" CFBundleShortVersionString)" in
+      1.0|1.1.0) ;;
+      *) fail "다른 버전이 설치돼 있습니다. 기존 GameBridge를 보존했습니다." ;;
+    esac
     while pgrep -x -u "$UID" GameBridge >/dev/null; do wait_for_user "  열려 있는 GameBridge를 ⌘Q로 종료하고"; done
   fi
   download_gb

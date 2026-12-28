@@ -1,5 +1,4 @@
 import SwiftUI
-import Combine
 
 let mint = Color(red:0.43, green:0.93, blue:0.78)
 private let muted = Color(red:0.64, green:0.68, blue:0.75)
@@ -159,7 +158,37 @@ struct LibraryView: View {
     @ObservedObject var model:Model
     @State private var dragging = false
     @Environment(\.scenePhase) private var phase
-    let timer = Timer.publish(every:6,on:.main,in:.common).autoconnect()
+    private var watchingLibrary: Bool { phase == .active && model.repoStatus.isEmpty }
+    private func performance(_ settings: HighballSettings) -> some View {
+        let selection = Binding(get:{ settings },set:model.setPerformance)
+        return Menu {
+            Text("이 Highball 버전의 모든 게임에 적용")
+            Divider()
+            Picker("DXMT 프레임 상한",selection:selection.limit) {
+                Text("게임 기본값").tag(HighballSettings.Limit.automatic)
+                Text("최대 120 FPS").tag(HighballSettings.Limit.fps120)
+                Text("최대 60 FPS").tag(HighballSettings.Limit.fps60)
+            }.pickerStyle(.inline)
+            Divider()
+            Toggle("MSync 사용",isOn:selection.msync)
+            Toggle("Metal 성능 표시",isOn:selection.hud)
+            Divider()
+            Button("기본 설정으로 복원") { model.setPerformance(HighballSettings()) }
+                .disabled(settings == HighballSettings())
+        } label: {
+            HStack(spacing:6) {
+                Image(systemName:"speedometer")
+                Text(settings.limit == .automatic ? "성능" : "성능 · \(settings.limit.rawValue) FPS")
+                Image(systemName:"chevron.down").font(.system(size:9,weight:.bold))
+            }
+            .font(.system(size:13,weight:.semibold)).padding(.horizontal,12).frame(height:36)
+            .foregroundStyle(settings == HighballSettings() ? Color.white : mint)
+            .background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:10))
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(!model.repoStatus.isEmpty)
+        .help("다음에 실행하는 Highball 게임부터 적용됩니다.")
+    }
     private var tools: some View {
         Menu {
             Picker("Steam 실행 방식", selection:$model.useMac) {
@@ -175,7 +204,7 @@ struct LibraryView: View {
             }
             Divider()
             Button("일반 EXE용 DirectX 11 테스트") { model.test() }.disabled(model.checking)
-            Button("게임 목록 새로고침") { model.refresh(); model.message("설치된 게임을 확인했습니다.") }
+            Button("게임 목록 새로고침") { model.refresh(force:true); model.message("설치된 게임을 확인했습니다.") }
             Divider()
             Button("Windows C 드라이브 열기") { NSWorkspace.shared.open(Runtime.drive) }
             Button("로그 폴더 열기") { NSWorkspace.shared.open(Runtime.logs) }
@@ -194,6 +223,7 @@ struct LibraryView: View {
             Image(nsImage:Artwork.brand).resizable().frame(width:46,height:46).padding(.leading,-4)
             Text("GameBridge").font(.system(size:22,weight:.bold,design:.rounded)).tracking(-0.4)
             Spacer()
+            if let store = model.highball { performance(store.settings) }
             Button { model.openSteam() } label: {
                 Label(model.clientTitle + " 열기",systemImage:"arrow.up.forward.app").labelStyle(.titleAndIcon)
             }.buttonStyle(ActionStyle()).keyboardShortcut("s",modifiers:[.command,.shift])
@@ -258,14 +288,15 @@ struct LibraryView: View {
             Divider().opacity(0.65)
             heading
             ScrollView {
-                if model.items.isEmpty {
+                let items = model.items
+                if items.isEmpty {
                     VStack(spacing:12) {
                         Image(systemName:"gamecontroller").font(.system(size:35)).foregroundStyle(mint)
                         Text(model.filter.isEmpty ? "게임 추가에서 Steam 게임이나 Windows 파일을 선택하세요." : "검색 결과가 없습니다.")
                     }.foregroundStyle(muted).frame(maxWidth:.infinity,minHeight:215)
                 } else {
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:304,maximum:480),spacing:18)],spacing:18) {
-                        ForEach(model.items) { game in GameCard(model:model, game:game) }
+                        ForEach(items) { game in GameCard(model:model, game:game) }
                     }.padding(.horizontal,30)
                 }
                 HStack(spacing:9) {
@@ -281,7 +312,16 @@ struct LibraryView: View {
         .background(canvasColor.ignoresSafeArea()).foregroundStyle(.white)
         .overlay { if dragging { RoundedRectangle(cornerRadius:19).strokeBorder(mint,lineWidth:3).allowsHitTesting(false) } }
         .dropDestination(for: URL.self) { files,_ in model.addFiles(files); return true } isTargeted: { dragging = $0 }
-        .onReceive(timer) { _ in if phase == .active { model.refresh() } }
+        .task(id:watchingLibrary) {
+            guard watchingLibrary else { return }
+            while !Task.isCancelled {
+                let transferring = model.states.values.contains(.installing)
+                do { try await Task.sleep(for:.seconds(transferring ? 6 : 20),tolerance:.seconds(1)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                model.refresh()
+            }
+        }
         .onChange(of:phase) { _,value in if value == .active { model.refresh() } }
         .sheet(isPresented:$model.showAdd) { AddSteam(model:model) }
         .alert("실행기 알림", isPresented:Binding(get:{model.failure != nil},set:{ if !$0 {model.failure = nil} })) {

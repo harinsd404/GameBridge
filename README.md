@@ -4,7 +4,7 @@ Apple Silicon 맥에서 Windows 게임을 실행하는 한국어 런처입니다
 
 **처음 설치한다면 아래 한 블록만 실행하세요.** 설치 프로그램이 필요한 앱을 찾아서 빠진 것만 받습니다. GitHub 계정, Homebrew, Xcode, 별도의 Windows 설치는 필요 없습니다.
 
-[설치 파일과 체크섬](https://github.com/somonox/GameBridge/releases/tag/v1.1.0) · [설치 스크립트 읽기](Setup/prepare.zsh) · [문제 해결](#문제-해결)
+[설치 파일과 체크섬](https://github.com/somonox/GameBridge/releases/tag/v1.2.0) · [설치 스크립트 읽기](Setup/prepare.zsh) · [문제 해결](#문제-해결)
 
 ## 1. 맥 확인하기
 
@@ -23,8 +23,8 @@ Apple Silicon 맥에서 Windows 게임을 실행하는 한국어 런처입니다
 ```sh
 (
   folder=$(mktemp -d) && cd "$folder" &&
-  curl -fL --proto '=https' --proto-redir '=https' -o install.command https://github.com/somonox/GameBridge/releases/download/v1.1.0/install.command &&
-  echo 'b692ac756ff090c3ef34f0224af7151010150f398782001da8e8abd0ff7a9f7f  install.command' | shasum -a 256 -c - &&
+  curl -fL --proto '=https' --proto-redir '=https' -o install.command https://github.com/somonox/GameBridge/releases/download/v1.2.0/install.command &&
+  echo '155b8ee1905ae0b03ce15a416cc9f819cd5c3de58ae8daa5b03616ba774413b9  install.command' | shasum -a 256 -c - &&
   /bin/zsh -f ./install.command
 )
 ```
@@ -65,6 +65,16 @@ Apple Silicon 맥에서 Windows 게임을 실행하는 한국어 런처입니다
 
 다음에 열 때는 Finder에서 **⇧⌘G**를 누르고 `~/Applications`를 입력한 다음 **GameBridge**를 여세요. Dock에 끌어 놓아도 됩니다.
 
+### 프레임 간격 조절하기
+
+GameBridge 1.2.0부터 앱 상단에서 **성능** 메뉴를 열 수 있습니다. Mac용 Steam에서 같은 버전의 Highball을 쓰는 모든 게임에 다음 실행부터 적용됩니다. Steam에서 직접 실행해도 적용됩니다. 이미 실행 중이라면 게임만 종료하고 다시 여세요.
+
+- **최대 120 FPS**는 120Hz 화면에서, **최대 60 FPS**는 60Hz 화면이나 발열을 줄이고 싶을 때 시도해 보세요. DXMT의 프레임 상한이며 실제 FPS는 게임과 장면에 따라 달라집니다. 해상도와 게임 내 그래픽 설정은 그대로 유지됩니다.
+- **MSync 사용**은 Wine의 동기화 방식을 바꿉니다. 게임에 따라 끊김이 늘 수 있습니다. **Metal 성능 표시**로 같은 장면을 비교해 보세요.
+- **기본 설정으로 복원**을 누르면 GameBridge가 추가한 설정을 모두 해제합니다. **게임 기본값**은 프레임 상한만 해제합니다.
+
+이 메뉴는 Rosetta용 Highball이 기본 엔진이고 GameBridge가 관리할 수 있는 경우에만 보입니다. Proton-ish에 이미 별도 설정이 있다면 기존 설정을 유지하고 해당 앱에서 조절하세요. 엔진 버전을 바꾸면 성능 설정도 다시 확인하세요.
+
 ## 문제 해결
 
 | 보이는 증상 | 확인할 사항 |
@@ -86,9 +96,9 @@ Apple Silicon 맥에서 Windows 게임을 실행하는 한국어 런처입니다
 
 ## 업데이트와 복구
 
-- 1.0에서 업그레이드할 때는 GameBridge를 종료한 뒤 위 명령을 사용하세요. 이전 앱은 `~/Library/Application Support/GameBridge/Backups`에 보관됩니다. 설치 프로그램은 같은 버전의 정상 앱을 재사용합니다.
+- 1.0 또는 1.1.0에서 업데이트하려면 [맥 확인하기](#1-맥-확인하기)에 따라 앱을 종료한 뒤 [한 번에 설치하기](#2-한-번에-설치하기)의 명령을 다시 실행하세요. 이전 앱은 `~/Library/Application Support/GameBridge/Backups`에 보관됩니다. 설치 프로그램은 같은 버전의 정상 앱을 재사용합니다.
 - 기존 Steam으로 돌아가려면 게임과 Steam을 종료하고, 처음 설치한 원본 Steam을 여세요. 원본은 보통 `/Applications/Steam.app`에 있고 통합 설치로 새로 받은 경우 `~/Applications/Steam.app`에 있습니다.
-- GameBridge 앱만 지우려면 `~/Applications/GameBridge.app`을 휴지통으로 옮기세요. Proton-ish 연결을 해제하려면 게임 저장 파일을 먼저 백업하고 전용 사본 경로를 확인한 뒤 Proton-ish의 복구 기능을 사용하세요. **Steam의 steamapps와 GameBridge의 Windows 폴더에는 게임과 저장 파일이 있을 수 있습니다.**
+- 성능 설정도 지우려면 먼저 **성능 → 기본 설정으로 복원**을 누르세요. GameBridge 앱만 지우려면 `~/Applications/GameBridge.app`을 휴지통으로 옮기세요. Proton-ish 연결을 해제하려면 게임 저장 파일을 먼저 백업하고 전용 사본 경로를 확인한 뒤 Proton-ish의 복구 기능을 사용하세요. **Steam의 steamapps와 GameBridge의 Windows 폴더에는 게임과 저장 파일이 있을 수 있습니다.**
 
 <details>
 <summary>선택 사항 · Windows용 Steam 및 일반 EXE/MSI</summary>

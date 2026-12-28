@@ -7,7 +7,10 @@ import UniformTypeIdentifiers
     @Published var useMac = UserDefaults.standard.object(forKey: "useMacSteam") as? Bool ?? MacSteam.enabled {
         didSet { UserDefaults.standard.set(useMac,forKey:"useMacSteam"); refresh() }
     }
-    @Published var macReady = MacSteam.enabled && MacSteam.engineInstalled
+    @Published private(set) var macReady = false
+    @Published private(set) var connected = false
+    @Published private(set) var highball: HighballSettings.Store?
+    private var manifestIndex = ManifestIndex()
     var clientTitle: String { useMac ? "Mac용 Steam" : "Windows용 Steam" }
     @Published var states: [String:GameState] = [:]
     @Published var notice = ""
@@ -33,17 +36,33 @@ import UniformTypeIdentifiers
         }
         refresh()
     }
-    func refresh() {
+    func refresh(force: Bool = false) {
+        if force { manifestIndex = ManifestIndex() }
         var next = library
-        let ready = MacSteam.enabled && MacSteam.engineInstalled
+        let enabled = MacSteam.enabled
+        if connected != enabled { connected = enabled }
+        let ready = enabled && MacSteam.engineInstalled
         if ready != macReady { macReady = ready }
-        let current = next.update(from: useMac ? MacSteam.scan(games:next.games) : Manifest.scan(in: Runtime.apps))
+        let store = useMac && ready ? HighballSettings.Store() : nil
+        if highball != store { highball = store }
+        let installed = useMac ? MacSteam.scan(games:next.games,index:&manifestIndex) : manifestIndex.scan(in: Runtime.apps)
+        let current = next.update(from: installed)
         if current != states { states = current }
         if next != library { library = next; save() }
         if let capacity = try? Runtime.root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity {
             let label = ByteCountFormatter.string(fromByteCount: Int64(capacity), countStyle: .file)
             if free != label { free = label }
         }
+    }
+    func setPerformance(_ settings: HighballSettings) {
+        guard let store = highball else { return }
+        do {
+            try store.save(settings)
+            message("다음 실행부터 이 Highball 버전을 쓰는 모든 게임에 적용됩니다.")
+        } catch {
+            failure = "Highball 설정을 저장하지 못했습니다. Proton-ish에 별도 설정이 있으면 그 앱에서 변경하세요."
+        }
+        highball = HighballSettings.Store()
     }
     func save() {
         guard writeAllowed else { return }
@@ -129,8 +148,13 @@ import UniformTypeIdentifiers
         repoStatus = "Steam 연결 중 · 0초"
         repoWatch = Task { [weak self] in
             defer { self?.repoStatus = "" }
-            for second in 1...180 {
-                do { try await Task.sleep(for:.seconds(1)) } catch { return }
+            let clock = ContinuousClock()
+            let start = clock.now
+            while !Task.isCancelled {
+                let interval = NSApp.isActive ? 1 : 3
+                do { try await Task.sleep(for:.seconds(interval),tolerance:.milliseconds(150)) } catch { return }
+                let second = start.duration(to:clock.now).components.seconds
+                guard second < 180 else { return }
                 guard self != nil, let phase = progress.phase() else { return }
                 self?.repoStatus = "\(phase) · \(second)초"
             }
@@ -204,7 +228,7 @@ import UniformTypeIdentifiers
         if checking { return "DirectX 11을 확인하고 있습니다." }
         if !notice.isEmpty { return notice }
         if useMac {
-            if !MacSteam.enabled { return "Steam 사본에 Proton-ish가 필요합니다. 설정에서 설치 안내를 여세요." }
+            if !connected { return "Steam 사본에 Proton-ish가 필요합니다. 설정에서 설치 안내를 여세요." }
             if !macReady { return "Proton-ish에서 Highball의 Set Up을 누른 다음 새로고침하세요." }
             return "Mac용 Steam 계정을 사용합니다. 설치 버튼을 누른 뒤 Steam에서 다운로드를 확인하세요."
         }

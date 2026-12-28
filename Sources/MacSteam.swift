@@ -60,9 +60,9 @@ enum MacSteam {
             }
         }
     }
-    static func scan(games: [Game]) -> [Manifest] {
+    static func scan(games: [Game], index: inout ManifestIndex) -> [Manifest] {
         let ids = Set(games.compactMap { $0.steam })
-        return Manifest.scan(in: library).filter { record in
+        return index.scan(in: library).filter { record in
             guard let id = record.game.steam else { return false }
             if ids.contains(id) { return true }
             // Include added Windows titles without bringing unrelated native Mac games into the list.
@@ -70,6 +70,98 @@ enum MacSteam {
             return FileManager.default.fileExists(atPath:folder.path)
         }
     }
+}
+
+// Highball reads a build-specific override instead of the shared Rosetta
+// defaults. Never shadow an existing user configuration or edit Steam files.
+struct HighballSettings: Equatable {
+    enum Limit: Int, CaseIterable {
+        case automatic = 0, fps60 = 60, fps120 = 120
+    }
+    var limit = Limit.automatic
+    var msync = false
+    var hud = false
+
+    private var contents: Data {
+        var lines = ["# GameBridge Highball v1"]
+        if limit != .automatic { lines.append("DXMT_CONFIG=d3d11.preferredMaxFrameRate=\(limit.rawValue)") }
+        if msync { lines.append("WINEMSYNC=1") }
+        if hud { lines.append("MTL_HUD_ENABLED=1") }
+        return Data((lines.joined(separator:"\n") + "\n").utf8)
+    }
+
+    struct Store: Equatable {
+        private let file: URL
+        private let shared: URL
+        private let tool: URL
+        private let root: URL
+        private let tools: URL
+        let settings: HighballSettings
+
+        init?(root: URL = MacSteam.environment,
+              tools: URL = MacSteam.library.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")) {
+            func line(_ url: URL) -> String? {
+                (try? String(contentsOf:url,encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines)
+            }
+            let prefix = "protonish-highball-"
+            guard let name = line(root.appendingPathComponent("default-tool")),
+                  name.hasPrefix(prefix) else { return nil }
+            let build = String(name.dropFirst(prefix.count))
+            guard build.hasPrefix("x64-"), build.utf8.count < 100,
+                  build.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._+-".contains($0)) })
+            else { return nil }
+            let tool = tools.appendingPathComponent(name)
+            let fm = FileManager.default
+            guard line(tool.appendingPathComponent("build")) == build,
+                  line(tool.appendingPathComponent("flavor")) == "rosetta",
+                  line(tool.appendingPathComponent("runtime")) == "highball",
+                  fm.isExecutableFile(atPath:tool.appendingPathComponent("run").path),
+                  fm.isExecutableFile(atPath:root.appendingPathComponent("runners/highball-\(build)/root/bin/wine").path)
+            else { return nil }
+            let file = root.appendingPathComponent("defaults-override-\(build)-rosetta")
+            let shared = root.appendingPathComponent("defaults-rosetta")
+            guard let names = try? fm.contentsOfDirectory(atPath:root.path) else { return nil }
+            if names.contains(file.lastPathComponent) {
+                guard let attributes = try? fm.attributesOfItem(atPath:file.path),
+                      attributes[.type] as? FileAttributeType == .typeRegular,
+                      (attributes[.size] as? NSNumber)?.intValue ?? Int.max < 512,
+                      let data = try? Data(contentsOf:file),
+                      let match = HighballSettings.owned.first(where:{ $0.contents == data }) else { return nil }
+                settings = match
+            } else {
+                guard !names.contains(shared.lastPathComponent) else { return nil }
+                settings = HighballSettings()
+            }
+            self.file = file
+            self.shared = shared
+            self.tool = tool
+            self.root = root
+            self.tools = tools
+        }
+
+        func save(_ next: HighballSettings) throws {
+            guard self == Store(root:root,tools:tools) else { throw CocoaError(.fileWriteFileExists) }
+            if next == settings { return }
+            if next == HighballSettings() {
+                try FileManager.default.removeItem(at:file)
+                return
+            }
+            let script = try String(contentsOf:tool.appendingPathComponent("run"),encoding:.utf8)
+            guard script.contains("defaults-override-"), script.contains("d3d11.preferredMaxFrameRate"),
+                  script.contains("WINEMSYNC="), script.contains("MTL_HUD_ENABLED="),
+                  !(try FileManager.default.contentsOfDirectory(atPath:root.path)).contains(shared.lastPathComponent)
+            else { throw CocoaError(.fileWriteNoPermission) }
+            try next.contents.write(to:file,options:settings == HighballSettings() ? .withoutOverwriting : .atomic)
+        }
+    }
+
+    // Match exact bytes, including the marker. Even an extra line transfers
+    // ownership to the user and disables writes, including the reset action.
+    private static let owned = Limit.allCases.flatMap { limit in
+        [false,true].flatMap { sync in
+            [false,true].map { HighballSettings(limit:limit,msync:sync,hud:$0) }
+        }
+    }.filter { $0 != HighballSettings() }
 }
 
 // Track this launch only. Sample the final few KB and never persist log content.

@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct Game: Identifiable, Codable, Equatable {
     var title: String
@@ -45,24 +46,37 @@ enum GameState: Equatable {
 
 struct Manifest {
     let game: Game
-    let state: GameState
+    private let folder: String
+    private let flags: UInt32
+    private(set) var state: GameState = .available
+    // Compile just once, even when the client rewrites several manifests at once.
+    private static let fields = try! NSRegularExpression(
+        pattern: #"(?im)^[ \t]*"(appid|name|StateFlags|installdir)"[ \t]+"([^"\r\n]*)""#)
     init?(_ text: String, in library: URL) {
-        func value(_ name: String) -> String? {
-            let pattern = "(?im)^[ \\t]*\"" + name + "\"[ \\t]+\"([^\"\\r\\n]*)\""
-            guard let span = text.range(of: pattern, options: .regularExpression) else { return nil }
-            return text[span].split(separator: "\"", omittingEmptySubsequences: false).dropFirst(3).first.map(String.init)
+        var values = [String:String]()
+        let source = text as NSString
+        Self.fields.enumerateMatches(in:text, range:NSRange(location:0,length:source.length)) { match,_,stop in
+            guard let match else { return }
+            let key = source.substring(with:match.range(at:1)).lowercased()
+            if values[key] == nil { values[key] = source.substring(with:match.range(at:2)) }
+            if values.count == 4 { stop.pointee = true }
         }
-        guard let id = UInt32(value("appid") ?? ""), id > 0,
-              let flags = UInt32(value("StateFlags") ?? ""),
-              let folder = value("installdir"), !folder.isEmpty,
+        guard let id = UInt32(values["appid"] ?? ""), id > 0,
+              let flags = UInt32(values["stateflags"] ?? ""),
+              let folder = values["installdir"], !folder.isEmpty,
               !folder.contains("/"), folder != ".", folder != ".." else { return nil }
-        game = Game(title: value("name") ?? "Steam \(id)", steam: id)
+        game = Game(title: values["name"] ?? "Steam \(id)", steam: id)
+        self.folder = folder
+        self.flags = flags
+        refreshState(in:library)
+    }
+    fileprivate mutating func refreshState(in library:URL) {
+        guard let id = game.steam else { return }
         let fm = FileManager.default
-        let installed = library.appendingPathComponent("common").appendingPathComponent(folder)
-        let transfer = library.appendingPathComponent("downloading/\(id)")
+        let installed = library.appendingPathComponent("common",isDirectory:true).appendingPathComponent(folder,isDirectory:true)
         if flags & 4 != 0 && fm.fileExists(atPath: installed.path) {
             state = .ready
-        } else if flags & 0xFFFF00 != 0 || fm.fileExists(atPath: transfer.path) {
+        } else if flags & 0xFFFF00 != 0 || fm.fileExists(atPath: library.appendingPathComponent("downloading/\(id)",isDirectory:true).path) {
             state = .installing
         } else {
             state = .available
@@ -70,14 +84,70 @@ struct Manifest {
     }
 
     static func scan(in library: URL) -> [Manifest] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
-        return files.compactMap { url in
-            guard url.lastPathComponent.hasPrefix("appmanifest_"), url.pathExtension == "acf",
-                  let text = try? String(contentsOf: url, encoding: .utf8),
-                  let entry = Manifest(text, in: library), let id = entry.game.steam,
-                  id != 228980, url.lastPathComponent == "appmanifest_\(id).acf" else { return nil }
-            return entry
-        }.sorted { $0.game.title.localizedStandardCompare($1.game.title) == .orderedAscending }
+        var index = ManifestIndex()
+        return index.scan(in:library)
+    }
+}
+
+/// Keep metadata in memory for a single library. Recheck installation paths on
+/// every scan because a download can start before Steam updates its manifest.
+struct ManifestIndex {
+    private struct Revision: Equatable {
+        let inode: UInt64
+        let size: Int64
+        let modified: Int
+        let nanos: Int
+        let changed: Int
+        let changeNanos: Int
+
+        init?(_ url: URL) {
+            var entry = stat()
+            guard lstat(url.path, &entry) == 0,
+                  entry.st_mode & S_IFMT == S_IFREG else { return nil }
+            inode = entry.st_ino
+            size = entry.st_size
+            modified = entry.st_mtimespec.tv_sec
+            nanos = entry.st_mtimespec.tv_nsec
+            changed = entry.st_ctimespec.tv_sec
+            changeNanos = entry.st_ctimespec.tv_nsec
+        }
+    }
+    private struct Entry {
+        let revision: Revision
+        let manifest: Manifest
+    }
+    private var cache: [URL:Entry] = [:]
+    private var order = [URL]()
+    private(set) var reads = 0
+
+    mutating func scan(in library: URL) -> [Manifest] {
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath:library.path)) ?? []
+        var next = [URL:Entry]()
+        next.reserveCapacity(cache.count)
+        reads = 0
+        for name in names where name.hasPrefix("appmanifest_") && name.hasSuffix(".acf") {
+            let url = library.appendingPathComponent(name,isDirectory:false)
+            guard let revision = Revision(url) else { continue }
+            if let old = cache[url], old.revision == revision {
+                var entry = old.manifest
+                entry.refreshState(in:library)
+                next[url] = Entry(revision:revision,manifest:entry)
+            } else {
+                reads += 1
+                guard let text = try? String(contentsOf:url,encoding:.utf8),
+                      let entry = Manifest(text,in:library), let id = entry.game.steam,
+                      name == "appmanifest_\(id).acf" else { continue }
+                next[url] = Entry(revision:revision,manifest:entry)
+            }
+        }
+        if reads != 0 || next.count != cache.count {
+            order = next.filter { $0.value.manifest.game.steam != 228980 }
+                .sorted { $0.value.manifest.game.title.localizedStandardCompare($1.value.manifest.game.title) == .orderedAscending }
+                .map(\.key)
+        }
+        cache = next
+        return order.compactMap { next[$0]?.manifest }
     }
 }
 
@@ -96,10 +166,11 @@ struct Library: Codable, Equatable {
     }
     mutating func update(from installed: [Manifest]) -> [String:GameState] {
         var states = [String:GameState]()
+        var known = Set(games.map(\.id))
         for record in installed {
             let game = record.game
             states[game.id] = record.state
-            if !hidden.contains(game.id) && !games.contains(where: { $0.id == game.id }) { insert(game) }
+            if !hidden.contains(game.id) && known.insert(game.id).inserted { games.append(game) }
         }
         for game in games {
             if let url = game.file {

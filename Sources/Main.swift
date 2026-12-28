@@ -12,7 +12,7 @@ import SwiftUI
             CommandGroup(replacing:.newItem) {
                 Button("Steam 게임 추가…") { model.showAdd = true }.keyboardShortcut("n")
                 Button("Windows 파일 추가…") { model.pickFile() }.keyboardShortcut("o")
-                Button("게임 목록 새로고침") { model.refresh() }.keyboardShortcut("r")
+                Button("게임 목록 새로고침") { model.refresh(force:true) }.keyboardShortcut("r")
             }
         }
     }

@@ -1,11 +1,68 @@
 import Foundation
 @main
 struct Checks {
+    private static func checkHighball(in root:URL) throws {
+        let fm = FileManager.default
+        let build = "x64-example"
+        let name = "protonish-highball-" + build
+        let tools = root.appendingPathComponent("tools")
+        let runner = tools.appendingPathComponent(name)
+        let wine = root.appendingPathComponent("runners/highball-\(build)/root/bin/wine")
+        let current = root.appendingPathComponent("default-tool")
+        let file = root.appendingPathComponent("defaults-override-\(build)-rosetta")
+        let shared = root.appendingPathComponent("defaults-rosetta")
+        let performance = HighballSettings(limit:.fps120)
+        func load() -> HighballSettings.Store? { HighballSettings.Store(root:root,tools:tools) }
+        func put(_ s:String, _ path:URL) throws {
+            try s.write(to:path,atomically:true,encoding:.utf8)
+        }
+        try fm.createDirectory(at:runner,withIntermediateDirectories:true)
+        try fm.createDirectory(at:wine.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try put(name,current)
+        try put(build,runner.appendingPathComponent("build"))
+        try put("highball",runner.appendingPathComponent("runtime"))
+        try put("rosetta",runner.appendingPathComponent("flavor"))
+        precondition(load() == nil)
+        let run = runner.appendingPathComponent("run")
+        try put("defaults-override- d3d11.preferredMaxFrameRate WINEMSYNC= MTL_HUD_ENABLED=",run)
+        try put("",wine)
+        for path in [run,wine] { try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:path.path) }
+        let original = load()!
+        precondition(original.settings == HighballSettings())
+        try original.save(performance)
+        precondition(load()?.settings == performance)
+        let config = try String(contentsOf:file,encoding:.utf8)
+        precondition(config.contains("DXMT_CONFIG=d3d11.preferredMaxFrameRate=120\n") && !config.contains("WINEMSYNC"))
+        precondition((try? original.save(HighballSettings())) == nil)
+        try load()!.save(HighballSettings(limit:.fps60,msync:true,hud:true))
+        let modified = load()!
+        precondition(modified.settings == HighballSettings(limit:.fps60,msync:true,hud:true))
+        try modified.save(HighballSettings())
+        precondition(!fm.fileExists(atPath:file.path))
+        try put("WINEMSYNC=0",shared)
+        precondition(load() == nil && (try? original.save(performance)) == nil)
+        try fm.removeItem(at:shared)
+        try original.save(performance)
+        let active = load()!
+        try put(config + "FOO=1\n",file)
+        precondition(load() == nil && (try? active.save(HighballSettings())) == nil)
+        precondition((try? String(contentsOf:file,encoding:.utf8)) == config + "FOO=1\n")
+        try fm.removeItem(at:file)
+        let target = root.appendingPathComponent("external")
+        try put(config,target)
+        try fm.createSymbolicLink(at:file,withDestinationURL:target)
+        precondition(load() == nil)
+        try fm.removeItem(at:file)
+        try put(name + "/../../",current)
+        precondition(load() == nil)
+    }
+
     static func main() throws {
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: temp.appendingPathComponent("common/PEAK"), withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: temp) }
+        try checkHighball(in:temp.appendingPathComponent("protonish"))
         let fixture = """
         "AppState"
         {
@@ -27,6 +84,29 @@ struct Checks {
         precondition(RepoStart.phase(player:"",runner:"=== game exited status=0") == nil)
         let scan = Manifest.scan(in: temp)
         precondition(scan.count == 1 && scan[0].state == .ready && scan[0].game.title == "PEAK")
+        var index = ManifestIndex()
+        let file = temp.appendingPathComponent("appmanifest_3527290.acf")
+        let folder = temp.appendingPathComponent("common/PEAK")
+        let downloading = temp.appendingPathComponent("downloading/3527290")
+        precondition(index.scan(in:temp).count == 1 && index.reads == 1)
+        precondition(index.scan(in:temp).first?.state == .ready && index.reads == 0)
+        try fm.removeItem(at:folder)
+        precondition(index.scan(in:temp).first?.state == .available && index.reads == 0)
+        try fm.createDirectory(at:downloading,withIntermediateDirectories:true)
+        precondition(index.scan(in:temp).first?.state == .installing && index.reads == 0)
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+        try fm.removeItem(at:downloading)
+        let renamed = fixture.replacingOccurrences(of:"PEAK",with:"Peak")
+        try renamed.write(to:file,atomically:false,encoding:.utf8)
+        precondition(index.scan(in:temp).first?.game.title == "Peak" && index.reads == 1)
+        try "incomplete".write(to:file,atomically:true,encoding:.utf8)
+        precondition(index.scan(in:temp).isEmpty)
+        try fixture.write(to:file,atomically:true,encoding:.utf8)
+        precondition(index.scan(in:temp).first?.state == .ready)
+        precondition(index.scan(in:folder).isEmpty)
+        precondition(index.scan(in:temp).count == 1 && index.reads == 1)
+        try fm.removeItem(at:file)
+        precondition(index.scan(in:temp).isEmpty)
         precondition(Manifest(fixture.replacingOccurrences(of: "\"4\"", with: "\"1026\""), in: temp)?.state == .installing)
         precondition(Manifest(fixture.replacingOccurrences(of: "\"4\"", with: "\"2\""), in: temp)?.state == .available)
         precondition(Game.appID("https://store.steampowered.com/app/3527290/PEAK/?l=koreana") == 3527290)
