@@ -58,25 +58,28 @@ install_self() {
   [[ "$source_app" -ef "$gamebridge" ]] && return 0
   [[ "$source_app" -ef /Applications/GameBridge.app ]] && { gamebridge="$source_app"; return 0; }
   [[ ! -L "$gamebridge" && ! -L "$root/Backups" ]] || fail "연결된 다른 앱을 덮어쓰지 않았습니다."
-  local backup="" old="" build
+  local backup="" old="" build runtime_pid
   build="$(info "$source_app" CFBundleVersion)"
   if [[ -e "$gamebridge" ]]; then
     [[ "$(info "$gamebridge" CFBundleIdentifier)" == local.gamebridge.launcher ]] ||
       fail "같은 이름의 다른 앱을 보존했습니다."
     old="$(info "$gamebridge" CFBundleVersion)"
-    [[ "$old" == <-> && "$build" == <-> && "$old" -le "$build" ]] ||
-      fail "기존 앱이 더 최신이거나 버전을 확인할 수 없습니다."
-    if [[ "$old" == "$build" ]] && signed_app "$gamebridge" local.gamebridge.launcher;then return 0;fi
-    while pgrep -x -u "$UID" GameBridge | grep -v -x "$PPID" >/dev/null;do
-      wait_for_user "먼저 켜 둔 GameBridge를 종료하세요."
+    [[ "$old" == <-> && "$build" == <-> ]] || fail "기존 앱의 버전을 확인할 수 없습니다."
+    if (( old >= build )) && signed_app "$gamebridge" local.gamebridge.launcher;then return 0;fi
+    (( old <= build )) || fail "기존 앱이 더 최신이어서 교체하지 않았습니다."
+    # A namesake in another folder, a helper, or the installer must not block updates.
+    for runtime_pid in $(pgrep -x -u "$UID" GameBridge 2>/dev/null || true);do
+      if [[ "$(ps -p "$runtime_pid" -o comm= 2>/dev/null)" == "$gamebridge/Contents/MacOS/GameBridge" ]];then
+        fail "기존 GameBridge를 ⌘Q로 종료해 주세요."
+      fi
     done
   fi
-  ditto "$source_app" "$scratch/GameBridge.app"
+  ditto "$source_app" "$scratch/GameBridge.app" || fail "응용 프로그램을 복사할 공간과 폴더 권한을 확인하세요."
   signed_app "$scratch/GameBridge.app" local.gamebridge.launcher || fail "복사한 앱의 서명 확인에 실패했습니다."
   if [[ -d "$gamebridge" ]];then
     mkdir -p "$root/Backups"
     backup="$root/Backups/GameBridge-$(date +%Y%m%d-%H%M%S)-$$.backup"
-    mv "$gamebridge" "$backup"
+    mv "$gamebridge" "$backup" || fail "구버전을 보존했습니다. 응용 프로그램 폴더 쓰기 권한을 확인해 주세요."
   fi
   if ! mv -n "$scratch/GameBridge.app" "$gamebridge" || [[ -d "$scratch/GameBridge.app" ]];then
     if [[ -n "$backup" && ! -e "$gamebridge" ]];then mv "$backup" "$gamebridge";fi
@@ -156,6 +159,9 @@ desktop_setup() {
   [[ ! -L "$root" ]] || fail "GameBridge 폴더를 확인하세요."
   mkdir -p "$apps" "$root"
   if [[ "$1" == --copy ]];then
+    if [[ ! -e "$gamebridge" && ! -L "$gamebridge" && "$(info /Applications/GameBridge.app CFBundleIdentifier)" == local.gamebridge.launcher ]];then
+      gamebridge=/Applications/GameBridge.app
+    fi
     say "GameBridge를 응용 프로그램 폴더에 설치하고 있어요."
     install_self
     signed_app "$gamebridge" local.gamebridge.launcher || fail "설치된 앱을 확인할 수 없습니다."

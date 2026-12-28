@@ -63,7 +63,7 @@ import UniformTypeIdentifiers
             }
         }
         refresh()
-        showSetup = !SetupSession.local || (!macReady && !Runtime.installed)
+        showSetup = !macReady && !Runtime.installed
     }
     func changeMetal(_ enabled:Bool) {
         guard !installingMetal else { return }

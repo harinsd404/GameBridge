@@ -11,27 +11,26 @@ import ProtonKit
     private var input: FileHandle?
     private var pending = Data()
     private var issue: String?
-    private var copied = false
     private var runtimeResources:URL?
     static let steps = ["Rosetta", "Mac용 Steam", "Highball과 Wine", "Steam 연결", "설치 확인"]
     static var bundled: Bool {
         Bundle.main.url(forResource:"Steam",withExtension:"dmg",subdirectory:"Payload") != nil
     }
-    static var local: Bool {
-        let path = Bundle.main.bundleURL.resolvingSymlinksInPath().path
-        return path == MacSteam.applications.appendingPathComponent("GameBridge.app").path ||
-            path == "/Applications/GameBridge.app"
-    }
+    static var local: Bool { AppLocation.isInstalled(Bundle.main.bundleURL) }
     var busy: Bool { state == .working || waiting }
     var waiting: Bool { if case .waiting = state { return true }; return false }
 
     func start() {
+        guard Self.local else {
+            state = .failed("응용 프로그램 폴더의 GameBridge를 열어 주세요. 같은 화면이 반복되면 Finder에서 GameBridge 앱을 응용 프로그램 폴더로 옮긴 뒤 다시 여세요.")
+            return
+        }
         guard !busy, let file = Bundle.main.url(forResource:"desktop",withExtension:"zsh") else { return }
         let task = Process(), output = Pipe(), answers = Pipe()
         task.executableURL = URL(fileURLWithPath:"/bin/zsh")
-        task.arguments = ["-f", file.path, Self.local ? "--install" : "--copy"]
+        task.arguments = ["-f", file.path, "--install"]
         runtimeResources = nil
-        if Self.local && !Self.bundled {
+        if !Self.bundled {
             // The signed installer creates this private directory and removes it on exit.
             let root = FileManager.default.temporaryDirectory
             let name = "GameBridge." + UUID().uuidString.prefix(8)
@@ -49,7 +48,6 @@ import ProtonKit
         input = answers.fileHandleForWriting
         pending.removeAll()
         issue = nil
-        copied = false
         do { try task.run() }
         catch { state = .failed(error.localizedDescription); process = nil; input = nil; return }
         // One serial reader preserves line order across split and multibyte UTF-8 writes.
@@ -84,8 +82,6 @@ import ProtonKit
                         try? input?.close()
                     }
                 }
-            } else if line == "✓ 앱 복사 완료" {
-                copied = true
             } else if line.hasPrefix("GB_NEXT ") {
                 state = .waiting(String(line.dropFirst(8)))
             } else if line.hasPrefix("설치 중단") {
@@ -108,17 +104,7 @@ import ProtonKit
     private func finish(_ code:Int32) {
         input = nil
         process = nil
-        if code == 0 && !Self.local && copied {
-            detail = "설치한 GameBridge를 열고 있어요."
-            let options = NSWorkspace.OpenConfiguration()
-            options.createsNewApplicationInstance = true
-            NSWorkspace.shared.openApplication(at:MacSteam.applications.appendingPathComponent("GameBridge.app"),configuration:options) { app,error in
-                DispatchQueue.main.async {
-                    if app != nil { NSApp.terminate(nil) }
-                    else { self.state = .failed(error?.localizedDescription ?? "응용 프로그램 폴더에서 GameBridge를 열어 주세요.") }
-                }
-            }
-        } else if code == 0 && step == 5 && MacSteam.enabled && MacSteam.engineInstalled {
+        if code == 0 && step == 5 && MacSteam.enabled && MacSteam.engineInstalled {
             state = .done
         } else {
             state = .failed(issue ?? "설치를 마치지 못했어요. \(detail) 디스크 공간과 인터넷 연결을 확인한 후 다시 시도하세요.")

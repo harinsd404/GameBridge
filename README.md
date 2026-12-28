@@ -2,7 +2,9 @@
 
 Apple Silicon 맥에서 Windows 게임을 실행하는 한국어 런처입니다. Mac용 Steam에서 게임을 설치하고, **Proton-ish와 Highball**을 통해 실행합니다. R.E.P.O.와 PEAK 바로가기가 기본으로 보이며, 게임은 직접 선택한 것만 다운로드합니다.
 
-**[GameBridge 2.2.1 다운로드 · Apple Silicon DMG](https://github.com/somonox/GameBridge/releases/download/v2.2.1/GameBridge-2.2.1-arm64.dmg)** · [릴리스 및 체크섬](https://github.com/somonox/GameBridge/releases/latest)
+**[GameBridge 2.2.2 다운로드 · Apple Silicon DMG](https://github.com/somonox/GameBridge/releases/download/v2.2.2/GameBridge-2.2.2-arm64.dmg)** · [릴리스 및 체크섬](https://github.com/somonox/GameBridge/releases/latest)
+
+> **설치 화면이 반복된다면** 이전 설치 창을 닫고 위의 2.2.2 DMG를 다시 받으세요. 예전에 받은 DMG는 자동으로 바뀌지 않습니다. 직접 설치할 때는 DMG 하나만 받으세요. ZIP은 자동 업데이트용입니다.
 
 ## 처음 설치하기
 
@@ -12,8 +14,8 @@ Apple 메뉴에서 **이 Mac에 관하여**를 열고 Apple M 시리즈 칩과 m
 
 이 빌드는 Apple 공증을 받지 않았습니다. 다운로드 출처를 확인하고 아래 [문제 해결](#문제-해결)을 참고하세요.
 
-1. **GameBridge-2.2.1-arm64.dmg**를 두 번 클릭합니다. 새로 뜨는 Finder 창 가운데 **GameBridge** 아이콘을 두 번 클릭하세요.
-2. **설치하고 열기**를 누르세요. 앱이 `~/Applications`에 복사되면 자동으로 열립니다. 업데이트할 때는 기존 GameBridge와 Proton-ish를 ⌘Q로 종료하고 **업데이트하고 열기**를 누릅니다.
+1. **GameBridge-2.2.2-arm64.dmg**를 두 번 클릭하세요. 새로 뜨는 Finder 창에서 **GameBridge Installer**를 두 번 클릭합니다.
+2. 처음에는 **설치하고 열기**를 누르세요. 구버전이 있으면 **업데이트하고 열기** 또는 **GameBridge 종료 후 업데이트**가 표시됩니다. 이미 최신 버전이라면 **설치된 앱 열기**를 누르세요. 라이브러리 창이 나타나면 설치 프로그램이 자동으로 닫힙니다.
 3. 처음 연결할 때는 게임을 저장하고 Steam을 ⌘Q로 종료하세요. **게임 실행 환경 설치** 창에서 안내를 읽고 **설치 시작**을 누릅니다. Steam 사본에 연결하면 마이크, 화면 녹화, 손쉬운 사용, 입력 권한이 초기화될 수 있습니다.
 4. Rosetta 설치 창이 뜨면 Apple 안내를 확인하세요. Steam이 열리면 업데이트와 로그인을 마치고 ⌘Q로 종료한 뒤 **계속**을 누릅니다. macOS가 앱 관리 권한을 요청할 수 있습니다. GameBridge가 전용 Steam 사본에 Proton-ish를 연결하고 Highball을 등록합니다.
 5. **내 게임 열기**를 누르고 원하는 게임의 **설치** 또는 **플레이**를 누르세요. 기존 연결을 인식하면 바로 라이브러리가 열립니다. Finder의 사이드바에서 GameBridge 디스크를 추출해도 됩니다. 다음부터는 Spotlight에서 GameBridge를 검색하거나 Finder에서 ⇧⌘G를 누르고 `~/Applications/GameBridge.app`을 입력하세요.
@@ -80,6 +82,7 @@ Apple 메뉴에서 **이 Mac에 관하여**를 열고 Apple M 시리즈 칩과 m
 
 | 보이는 증상 | 확인할 사항 |
 | --- | --- |
+| 버튼을 눌러도 라이브러리가 안 보여요 | **Finder에서 보기**를 누르고 선택된 GameBridge를 여세요. Finder에서 ⇧⌘G를 누르고 `~/Applications/GameBridge.app`을 입력해도 됩니다. 시스템 응용 프로그램 폴더에 설치한 경우 `/Applications/GameBridge.app`을 열어 주세요. |
 | 설치가 중간에 멈췄어요 | Rosetta 또는 Steam 창이 뒤에 있는지 확인하세요. Steam 로그인과 업데이트를 마치고 ⌘Q로 종료한 뒤 GameBridge에서 **계속**을 누르세요. |
 | macOS에서 앱을 확인할 수 없대요 | GameBridge는 Apple 공증을 받지 않았습니다. 출처와 파일을 신뢰하는 경우에만 [Apple의 앱 열기 안내](https://support.apple.com/ko-kr/guide/mac-help/mh40616/mac)를 확인하세요. 파일 검증 실패나 악성 코드 경고가 뜨면 중단하세요. |
 | 이미 다른 Steam에 연결돼 있어요 | 기존 연결은 자동 변경하지 않습니다. Proton-ish에서 현재 **Location**을 확인하고, 기존 설정을 유지하려면 설치를 중단하세요. |
@@ -97,7 +100,7 @@ Apple 메뉴에서 **이 Mac에 관하여**를 열고 Apple M 시리즈 칩과 m
 
 ## 업데이트와 복구
 
-- [최신 릴리스](https://github.com/somonox/GameBridge/releases/latest)에서 DMG를 받아 수동으로 설치할 수도 있습니다. 앱을 완전히 종료하고 설치 화면에서 **업데이트하고 열기**를 누르세요. 수동 설치기는 기존 버전을 `/Library/Application Support/GameBridge/Backups`에 보관합니다.
+- [최신 릴리스](https://github.com/somonox/GameBridge/releases/latest)에서 DMG를 받아 수동으로 설치할 수도 있습니다. 앱을 완전히 종료하고 설치 화면에서 **업데이트하고 열기**를 누르세요. 수동 설치기는 기존 버전을 `~/Library/Application Support/GameBridge/Backups`에 보관합니다.
 - 기존 Steam으로 돌아가려면 게임과 Steam을 종료하고, 처음 설치한 원본 Steam을 여세요. 원본은 보통 `/Applications/Steam.app`에 있고 통합 설치로 새로 받은 경우 `~/Applications/Steam.app`에 있습니다.
 - 성능 설정도 지우려면 먼저 각 게임의 **게임 설정**에서 **전역 설정** 모드를 저장하고 측정을 끄세요. 이어서 **전역 설정 → 기본 설정으로 복원**을 누르세요. GameBridge 앱만 지우려면 `~/Applications/GameBridge.app`을 휴지통으로 옮기세요. Proton-ish 연결을 해제하려면 게임 저장 파일을 먼저 백업하고 전용 사본 경로를 확인한 뒤 Proton-ish의 복구 기능을 사용하세요. **Steam의 steamapps와 GameBridge의 Windows 폴더에는 게임과 저장 파일이 있을 수 있습니다.**
 
@@ -135,12 +138,12 @@ swiftc Sources/Runtime.swift Sources/Library.swift Sources/MacSteam.swift Tests/
 swiftc Sources/{Runtime,Library,MacSteam,SteamBanner,MetalEngine}.swift Tests/IntegrationChecks.swift -o build/integration-checks
 ./build/integration-checks
 ./Tests/Features.zsh
-ls build/Release/v2.2.1/
+ls build/Release/v2.2.2/
 ```
 
 R.E.P.O., PEAK, Puyo Puyo Tetris 2의 배너가 Mac용 Steam에 저장돼 있다면 `./build/integration-checks --live`로 세 게임의 로컬 이미지, 오프라인 캐시와 PEAK 상점 요청도 검사할 수 있습니다.
 
-앱 업데이트에는 [Sparkle](https://sparkle-project.org/) 2.10.0을 사용합니다. 릴리스용 Mac에서 버전과 빌드 번호를 올리고 DMG를 검사한 후 `./Setup/appcast.zsh`를 실행합니다. 이 명령은 키체인의 `local.gamebridge.launcher.updates` 키를 사용해 DMG와 `appcast.xml`을 서명하고 검증합니다. 업로드는 하지 않습니다. 배포할 때는 해당 버전 태그에 DMG, `SHA256SUMS`와 서명된 `appcast.xml`을 함께 첨부하세요. 별도 프로젝트로 배포할 때는 공개 키와 GitHub 주소를 프로젝트에 맞게 변경하세요.
+앱 업데이트에는 [Sparkle](https://sparkle-project.org/) 2.10.0을 사용합니다. 릴리스용 Mac에서 버전과 빌드 번호를 올리고 DMG를 검사한 후 `./Setup/appcast.zsh`를 실행합니다. 이 명령은 키체인의 `local.gamebridge.launcher.updates` 키로 자동 업데이트용 ZIP과 `appcast.xml`을 서명하고 검증합니다. DMG와 ZIP의 SHA-256은 `SHA256SUMS`에 있습니다. 명령 자체는 업로드하지 않습니다. 배포할 때는 해당 버전 태그에 DMG, ZIP, `SHA256SUMS`와 서명된 `appcast.xml`을 함께 첨부하세요. 별도 프로젝트로 배포할 때는 공개 키와 GitHub 주소를 프로젝트에 맞게 변경하세요.
 
 실험 모듈은 [Highball용 DXMT 소스](https://github.com/gauthierpiarrette/dxmt/tree/5c50790b488334dc4ba300c2500ba4680315fa1c)를 사용합니다. 수정한 소스, 빌드 방법과 라이선스는 앱 내부의 `Contents/Resources/Metal/GameBridgeMetal-source.zip`에 있습니다. [Proton-ish 1.0.87](https://github.com/MagnusPladsen/Proton-ish/tree/v1.0.87)의 앱 소스와 라이선스, 통합 코드는 앱의 `Contents/Resources/ProtonSource`에 있습니다. 결합된 앱의 배포 조건 및 원본 프로젝트 정보는 [NOTICE](NOTICE.md)에서 확인하세요.
 

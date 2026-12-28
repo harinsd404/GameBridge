@@ -16,7 +16,15 @@ cleanup() {
 trap cleanup EXIT
 hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$root/volume" "$folder/$name" >/dev/null
 mounted=1
-app="$root/volume/GameBridge.app"
+installer="$root/volume/GameBridge Installer.app"
+app="$installer/Contents/Resources/GameBridge.app"
+codesign --verify --strict --deep "$installer"
+[[ "$(plutil -extract CFBundleIdentifier raw "$installer/Contents/Info.plist")" == local.gamebridge.installer ]]
+ditto -x -k "$folder/GameBridge-$version-update.zip" "$root/update"
+codesign --verify --strict --deep "$root/update/GameBridge.app"
+cmp "$app/Contents/MacOS/GameBridge" "$root/update/GameBridge.app/Contents/MacOS/GameBridge"
+[[ "$(plutil -extract CFBundleIdentifier raw "$root/update/GameBridge.app/Contents/Info.plist")" == local.gamebridge.launcher ]]
+[[ "$(plutil -extract CFBundleShortVersionString raw "$root/update/GameBridge.app/Contents/Info.plist")" == "$version" ]]
 res="$app/Contents/Resources"
 codesign --verify --strict --deep "$app"
 [[ -s "$res/GameBridge.icns" && -f "$root/volume/.DS_Store" ]]
@@ -24,6 +32,11 @@ codesign --verify --strict --deep "$app"
 [[ -z "$(grep -E 'download_proton|prepare_proton|open "\$pi"' "$res/prepare.zsh")" ]]
 "$app/Contents/MacOS/GameBridge" --check-proton-components
 /bin/zsh -f "$res/desktop.zsh" --verify-bundle
+# Keep an actual system-wide installation outside the test's destination selection.
+if [[ -e /Applications/GameBridge.app || -L /Applications/GameBridge.app ]];then
+  mkdir -p "$root/home/Applications"
+  ditto "$app" "$root/home/Applications/GameBridge.app"
+fi
 export HOME="$root/home"
 dest="$HOME/Applications/GameBridge.app"
 /bin/zsh -f "$res/desktop.zsh" --copy
@@ -52,4 +65,12 @@ mkdir -p "$dest"
 echo preserve > "$dest/check"
 if /bin/zsh -f "$res/desktop.zsh" --copy;then exit 1;fi
 [[ "$(<"$dest/check")" == preserve ]]
-echo 'DMG, embedded components, isolated copy, repeat install and conflict checks passed.'
+if [[ -n "${GB_TEST_PREVIOUS_APP:-}" ]];then
+  [[ "$(plutil -extract CFBundleIdentifier raw "$GB_TEST_PREVIOUS_APP/Contents/Info.plist")" == local.gamebridge.launcher ]]
+  mv "$dest" "$HOME/conflict"
+  ditto "$GB_TEST_PREVIOUS_APP" "$dest"
+  /bin/zsh -f "$res/desktop.zsh" --copy
+  cmp "$dest/Contents/MacOS/GameBridge" "$app/Contents/MacOS/GameBridge"
+  [[ -d "$HOME/Library/Application Support/GameBridge/Backups" ]]
+fi
+echo 'Installer, updater ZIP, runtime, repeat install and conflict checks passed.'

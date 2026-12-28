@@ -6,8 +6,8 @@
 <key>CFBundleExecutable</key><string>GameBridge</string>
 <key>CFBundleIconFile</key><string>GameBridge.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.2.1</string>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>2.2.2</string>
+<key>CFBundleVersion</key><string>9</string>
 <key>SUFeedURL</key><string>https://github.com/somonox/GameBridge/releases/latest/download/appcast.xml</string>
 <key>SUPublicEDKey</key><string>2h4E/LZ+0pTeQLKUjrNZ1nTHhlrx9ogiTDOVES+fCGg=</string>
 <key>SUVerifyUpdateBeforeExtraction</key><true/>

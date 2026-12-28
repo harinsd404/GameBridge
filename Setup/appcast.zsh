@@ -4,7 +4,7 @@ set -euo pipefail
 cd "${0:A:h}/.."
 v=$(plutil -extract CFBundleShortVersionString raw Info.plist)
 build=$(plutil -extract CFBundleVersion raw Info.plist)
-name="GameBridge-$v-arm64.dmg"
+name="GameBridge-$v-update.zip"
 tools="$PWD/build/Sparkle/bin"
 account=local.gamebridge.launcher.updates
 pub=$(plutil -extract SUPublicEDKey raw Info.plist)
@@ -24,7 +24,7 @@ cat > ready.xml <<EOF
 <sparkle:version>$build</sparkle:version>
 <sparkle:shortVersionString>$v</sparkle:shortVersionString>
 <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-<enclosure url="https://github.com/somonox/GameBridge/releases/download/v$v/$name" length="$(stat -f '%z' "$name")" type="application/octet-stream" sparkle:edSignature="$sig"/>
+<enclosure url="https://github.com/somonox/GameBridge/releases/download/v$v/$name" length="$(stat -f '%z' "$name")" type="application/zip" sparkle:edSignature="$sig"/>
 </item>
 </channel></rss>
 EOF

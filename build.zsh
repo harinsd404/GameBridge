@@ -61,5 +61,6 @@ codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$bin/GameBridge" --check-proton-components
 if [[ "${1:-}" == "--install" ]]; then
-  open -n "$app"
+  Setup/installer.zsh "$app"
+  open -n "$out/GameBridge Installer.app"
 fi
