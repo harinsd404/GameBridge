@@ -31,7 +31,10 @@ final class InstallDelegate:NSObject,NSApplicationDelegate {
     private var packaged:(build:Int,version:String)? { AppLocation.metadata(source) }
     private var running:NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier:AppLocation.id).first {
-            !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path
+            guard !$0.isTerminated, let url = $0.bundleURL else { return false }
+            if url.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path { return true }
+            return url.pathComponents.contains("AppTranslocation") &&
+                AppLocation.installedCopy(of:url)?.path == target.path
         }
     }
     var opensExisting:Bool {

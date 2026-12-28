@@ -441,7 +441,7 @@ struct LibraryView: View {
         }
         .frame(minWidth:904,minHeight:602)
         .background(canvasColor.ignoresSafeArea()).foregroundStyle(.white)
-        .onAppear { updates.start() }
+        .task(id:model.showSetup) { if !model.showSetup { await updates.start() } }
         .sheet(isPresented:$showUpdates) { UpdatePanel(updates:updates) }
         .sheet(item:$model.profileGame) { game in
             if let id = game.steam {

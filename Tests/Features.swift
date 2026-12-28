@@ -2,7 +2,31 @@ import Foundation
 
 @main
 struct Features {
+    /// The fixture substitutes only the external services. Exercise the same
+    /// Swift session, signed bundle and --install script as the setup button.
+    @MainActor static func firstRun() async throws {
+        guard let home = ProcessInfo.processInfo.environment["GB_FIXTURE_HOME"],
+              home == FileManager.default.homeDirectoryForCurrentUser.path,
+              Bundle.main.bundleURL.pathComponents.contains("AppTranslocation") else { exit(1) }
+        let session = SetupSession()
+        session.start()
+        for _ in 0..<200 where session.state == .working { try await Task.sleep(for:.milliseconds(50)) }
+        guard session.step == 2, session.state == .waiting("Steam fixture"),
+              AppLocation.installedCopy(of:Bundle.main.bundleURL)?.path == AppLocation.user.path else {
+            print("First-run check failed",session.step,session.state,session.detail)
+            exit(1)
+        }
+        session.proceed()
+        for _ in 0..<200 where session.state == .working { try await Task.sleep(for:.milliseconds(50)) }
+        guard session.step == 5, session.state == .done else {
+            print("Setup handoff failed",session.step,session.state,session.detail)
+            exit(1)
+        }
+        print("First-run setup from temporary path reached Steam, resumed and completed all five fixture steps")
+    }
+
     static func main() async throws {
+        if CommandLine.arguments.dropFirst().first == "--first-run" { try await firstRun(); return }
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("GameBridge-\(UUID().uuidString)")
         try fm.createDirectory(at:root,withIntermediateDirectories:true)

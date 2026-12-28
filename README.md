@@ -2,9 +2,9 @@
 
 Apple Silicon 맥에서 Windows 게임을 실행하는 한국어 런처입니다. Mac용 Steam에서 게임을 설치하고, **Proton-ish와 Highball**을 통해 실행합니다. R.E.P.O.와 PEAK 바로가기가 기본으로 보이며, 게임은 직접 선택한 것만 다운로드합니다.
 
-**[GameBridge 2.2.2 다운로드 · Apple Silicon DMG](https://github.com/somonox/GameBridge/releases/download/v2.2.2/GameBridge-2.2.2-arm64.dmg)** · [릴리스 및 체크섬](https://github.com/somonox/GameBridge/releases/latest)
+**[GameBridge 2.2.3 다운로드 · Apple Silicon DMG](https://github.com/somonox/GameBridge/releases/download/v2.2.3/GameBridge-2.2.3-arm64.dmg)** · [릴리스 및 체크섬](https://github.com/somonox/GameBridge/releases/latest)
 
-> **설치 화면이 반복된다면** 이전 설치 창을 닫고 위의 2.2.2 DMG를 다시 받으세요. 예전에 받은 DMG는 자동으로 바뀌지 않습니다. 직접 설치할 때는 DMG 하나만 받으세요. ZIP은 자동 업데이트용입니다.
+> **2.2.2에서 ‘응용 프로그램 폴더의 GameBridge를 열어 주세요’가 뜨면** **나중에**를 누르고 ⌘Q로 GameBridge를 종료하세요. 이전 설치 창도 닫고 위의 **2.2.3 DMG**에서 **업데이트하고 열기**를 누르세요. 게임 실행 환경 설치 창에서 **설치 시작**을 누르면 됩니다. 예전에 받은 DMG는 자동으로 바뀌지 않습니다. ZIP은 자동 업데이트용입니다.
 
 ## 처음 설치하기
 
@@ -14,7 +14,7 @@ Apple 메뉴에서 **이 Mac에 관하여**를 열고 Apple M 시리즈 칩과 m
 
 이 빌드는 Apple 공증을 받지 않았습니다. 다운로드 출처를 확인하고 아래 [문제 해결](#문제-해결)을 참고하세요.
 
-1. **GameBridge-2.2.2-arm64.dmg**를 두 번 클릭하세요. 새로 뜨는 Finder 창에서 **GameBridge Installer**를 두 번 클릭합니다.
+1. **GameBridge-2.2.3-arm64.dmg**를 두 번 클릭하세요. 새로 뜨는 Finder 창에서 **GameBridge Installer**를 두 번 클릭합니다.
 2. 처음에는 **설치하고 열기**를 누르세요. 구버전이 있으면 **업데이트하고 열기** 또는 **GameBridge 종료 후 업데이트**가 표시됩니다. 이미 최신 버전이라면 **설치된 앱 열기**를 누르세요. 라이브러리 창이 나타나면 설치 프로그램이 자동으로 닫힙니다.
 3. 처음 연결할 때는 게임을 저장하고 Steam을 ⌘Q로 종료하세요. **게임 실행 환경 설치** 창에서 안내를 읽고 **설치 시작**을 누릅니다. Steam 사본에 연결하면 마이크, 화면 녹화, 손쉬운 사용, 입력 권한이 초기화될 수 있습니다.
 4. Rosetta 설치 창이 뜨면 Apple 안내를 확인하세요. Steam이 열리면 업데이트와 로그인을 마치고 ⌘Q로 종료한 뒤 **계속**을 누릅니다. macOS가 앱 관리 권한을 요청할 수 있습니다. GameBridge가 전용 Steam 사본에 Proton-ish를 연결하고 Highball을 등록합니다.
@@ -82,6 +82,7 @@ Apple 메뉴에서 **이 Mac에 관하여**를 열고 Apple M 시리즈 칩과 m
 
 | 보이는 증상 | 확인할 사항 |
 | --- | --- |
+| 실행 환경 설치를 눌러도 Rosetta 단계가 시작되지 않아요 | 왼쪽 아래 버전을 확인하세요. 2.2.3부터 임시 경로에서 실행돼도 응용 프로그램 폴더에서 서명이 일치하는 GameBridge를 찾아 설정합니다. 설치본이 없으면 **설치 시작**을 누를 때 사용자 응용 프로그램 폴더에 복사합니다. 기존 버전과 충돌하면 앱을 종료하고 최신 DMG에서 업데이트하세요. |
 | 버튼을 눌러도 라이브러리가 안 보여요 | **Finder에서 보기**를 누르고 선택된 GameBridge를 여세요. Finder에서 ⇧⌘G를 누르고 `~/Applications/GameBridge.app`을 입력해도 됩니다. 시스템 응용 프로그램 폴더에 설치한 경우 `/Applications/GameBridge.app`을 열어 주세요. |
 | 설치가 중간에 멈췄어요 | Rosetta 또는 Steam 창이 뒤에 있는지 확인하세요. Steam 로그인과 업데이트를 마치고 ⌘Q로 종료한 뒤 GameBridge에서 **계속**을 누르세요. |
 | macOS에서 앱을 확인할 수 없대요 | GameBridge는 Apple 공증을 받지 않았습니다. 출처와 파일을 신뢰하는 경우에만 [Apple의 앱 열기 안내](https://support.apple.com/ko-kr/guide/mac-help/mh40616/mac)를 확인하세요. 파일 검증 실패나 악성 코드 경고가 뜨면 중단하세요. |
@@ -131,14 +132,14 @@ swiftc Sources/Runtime.swift Sources/Library.swift Sources/MacSteam.swift Tests/
 
 마지막 명령은 1.2.0 배포 파일을 임시 폴더에 받아 검사한 뒤 정리합니다.
 
-**공개 DMG 빌드**에는 Python 3.11 이상과 Highball `x64-crossover26.3-r29` 원본 설치가 필요합니다. 기본 설치 경로가 다르면 `HIGHBALL_ENGINE`에 해당 버전의 폴더를 지정하세요. DMG 제작에는 dmgbuild 1.6.7 또는 uvx가 필요합니다. 빌드 스크립트가 서명, 디스크 이미지, 임시 홈 설치와 충돌 처리를 검사합니다.
+**공개 DMG 빌드**에는 Python 3.11 이상과 Highball `x64-crossover26.3-r29` 원본 설치가 필요합니다. 기본 설치 경로가 다르면 `HIGHBALL_ENGINE`에 해당 버전의 폴더를 지정하세요. DMG 제작에는 dmgbuild 1.6.7 또는 uvx가 필요합니다. 빌드 스크립트가 서명, 디스크 이미지, 임시 경로에서 설치본 찾기와 충돌 처리를 검사합니다. Features 테스트는 임시 홈에서 Steam과 실행 엔진을 모의 구성해 첫 설정과 재시도를 검사합니다.
 
 ```sh
 ./Setup/dmg.zsh
 swiftc Sources/{Runtime,Library,MacSteam,SteamBanner,MetalEngine}.swift Tests/IntegrationChecks.swift -o build/integration-checks
 ./build/integration-checks
 ./Tests/Features.zsh
-ls build/Release/v2.2.2/
+ls build/Release/v2.2.3/
 ```
 
 R.E.P.O., PEAK, Puyo Puyo Tetris 2의 배너가 Mac용 Steam에 저장돼 있다면 `./build/integration-checks --live`로 세 게임의 로컬 이미지, 오프라인 캐시와 PEAK 상점 요청도 검사할 수 있습니다.

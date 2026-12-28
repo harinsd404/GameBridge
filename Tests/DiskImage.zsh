@@ -31,6 +31,8 @@ codesign --verify --strict --deep "$app"
 [[ -z "$(find "$app" -iname '*Proton*.app' -o -iname 'Proton-ish.zip' -o -name 'NotProtonApp')" ]]
 [[ -z "$(grep -E 'download_proton|prepare_proton|open "\$pi"' "$res/prepare.zsh")" ]]
 "$app/Contents/MacOS/GameBridge" --check-proton-components
+swiftc Sources/AppLocation.swift Tests/Installation.swift -o "$root/locations"
+"$root/locations" "$app"
 /bin/zsh -f "$res/desktop.zsh" --verify-bundle
 # Keep an actual system-wide installation outside the test's destination selection.
 if [[ -e /Applications/GameBridge.app || -L /Applications/GameBridge.app ]];then

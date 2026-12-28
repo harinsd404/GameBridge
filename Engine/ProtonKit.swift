@@ -49,7 +49,7 @@ public enum ProtonKit {
         do { try RebuildPrefixCommand.run(args); exit(0) }
         catch { FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1) }
     }
-    @MainActor public static func link(install: Bool, register: Bool, resources:URL?) async throws {
+    @MainActor public static func link(install: Bool, register: Bool, resources:URL?, installedApp:URL) async throws {
         guard install || register else { return }
         if let resources { try useResources(resources) }
         defer { installationResources.withLock { $0 = nil } }
@@ -71,6 +71,12 @@ public enum ProtonKit {
             if let error = state.failure { throw problem(error) }
             guard state.pendingConfirmation == nil, state.outcome != nil else {
                 throw problem("Steam 연결을 완료하지 못했습니다.")
+            }
+            // Steam must be able to find the rebuild command after the launch
+            // volume disappears. The upstream installer only knows Bundle.main.
+            if Bundle.main.bundleURL.standardizedFileURL.path != installedApp.standardizedFileURL.path {
+                try RebuildPrefixCommand.recordExecutable(installedApp.appending(path:"Contents/MacOS/GameBridge"),
+                                                         in:SupportPaths.support)
             }
         }
         if register, let engine {

@@ -12,38 +12,52 @@ import ProtonKit
     private var pending = Data()
     private var issue: String?
     private var runtimeResources:URL?
+    private var installedApp:URL?
     static let steps = ["Rosetta", "Mac용 Steam", "Highball과 Wine", "Steam 연결", "설치 확인"]
     static var bundled: Bool {
         Bundle.main.url(forResource:"Steam",withExtension:"dmg",subdirectory:"Payload") != nil
     }
-    static var local: Bool { AppLocation.isInstalled(Bundle.main.bundleURL) }
     var busy: Bool { state == .working || waiting }
     var waiting: Bool { if case .waiting = state { return true }; return false }
 
     func start() {
-        guard Self.local else {
-            state = .failed("응용 프로그램 폴더의 GameBridge를 열어 주세요. 같은 화면이 반복되면 Finder에서 GameBridge 앱을 응용 프로그램 폴더로 옮긴 뒤 다시 여세요.")
-            return
+        guard !busy else { return }
+        state = .working
+        step = 0
+        installedApp = nil
+        detail = "앱 서명과 설치 파일을 확인하고 있어요."
+        let source = Bundle.main.bundleURL
+        Task {
+            do {
+                let app = try await Task.detached(priority:.userInitiated) {
+                    try AppLocation.prepareForSetup(from:source)
+                }.value
+                runInstaller(at:app)
+            } catch { state = .failed(error.localizedDescription) }
         }
-        guard !busy, let file = Bundle.main.url(forResource:"desktop",withExtension:"zsh") else { return }
+    }
+
+    private func runInstaller(at app:URL) {
+        installedApp = app
+        let file = app.appendingPathComponent("Contents/Resources/desktop.zsh")
         let task = Process(), output = Pipe(), answers = Pipe()
         task.executableURL = URL(fileURLWithPath:"/bin/zsh")
         task.arguments = ["-f", file.path, "--install"]
+        var environment = ProcessInfo.processInfo.environment
+        environment["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path
         runtimeResources = nil
         if !Self.bundled {
             // The signed installer creates this private directory and removes it on exit.
             let root = FileManager.default.temporaryDirectory
             let name = "GameBridge." + UUID().uuidString.prefix(8)
-            task.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR":root.path]) { _,new in new }
+            environment["TMPDIR"] = root.path
             task.arguments?.append(String(name))
             runtimeResources = root.appendingPathComponent(String(name)).appendingPathComponent("kit/Contents/Resources")
         }
+        task.environment = environment
         task.standardOutput = output
         task.standardError = output
         task.standardInput = answers
-        state = .working
-        step = 0
-        detail = "앱 서명과 설치 파일을 확인하고 있어요."
         process = task
         input = answers.fileHandleForWriting
         pending.removeAll()
@@ -71,11 +85,17 @@ import ProtonKit
             pending.removeSubrange(...end)
             if line.hasPrefix("GB_LINK ") {
                 let fields = line.split(separator:" ")
-                guard fields.count == 3, step == 4, Self.local else { try? input?.close(); return }
+                guard fields.count == 3, step == 4, let installedApp,
+                      AppLocation.installedCopy(of:Bundle.main.bundleURL)?.path == installedApp.path else {
+                    issue = "설치 도중 GameBridge가 변경됐어요. 앱을 다시 열어 주세요."
+                    try? input?.close()
+                    return
+                }
                 detail = "내장 Proton-ish로 Steam 사본과 Highball을 연결하고 있어요."
                 Task {
                     do {
-                        try await ProtonKit.link(install:fields[1] == "1",register:fields[2] == "1",resources:runtimeResources)
+                        try await ProtonKit.link(install:fields[1] == "1",register:fields[2] == "1",
+                                                 resources:runtimeResources,installedApp:installedApp)
                         try input?.write(contentsOf:Data("linked\n".utf8))
                     } catch {
                         issue = error.localizedDescription
@@ -165,6 +185,9 @@ struct SetupView: View {
             Group {
                 switch session.state {
                 case .ready:
+                    if !FileManager.default.fileExists(atPath:AppLocation.destination().path) {
+                        Text("먼저 사용자 응용 프로그램 폴더에 GameBridge를 복사합니다.")
+                    }
                     Text(SetupSession.bundled
                          ? "내장 Proton-ish가 Steam 사본과 Highball Wine 11을 연결합니다. Steam 업데이트와 로그인에는 인터넷이 필요해요."
                          : "내장 Proton-ish가 Steam과 Highball을 확인하고 필요한 파일만 내려받아요.")
