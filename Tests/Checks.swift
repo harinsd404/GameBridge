@@ -16,6 +16,15 @@ struct Checks {
         }
         """
         try fixture.write(to: temp.appendingPathComponent("appmanifest_3527290.acf"), atomically: true, encoding: .utf8)
+        precondition(MacSteam.state(for:3527290, in:temp) == .ready)
+        precondition(MacSteam.state(for:3241660, in:temp) == .available)
+        precondition(!MacSteam.hasRunner(at:temp))
+        precondition(RepoStart.phase(player:"",runner:"") == "Steam 연결 중")
+        precondition(RepoStart.phase(player:"",runner:"=== building the prefix") == "첫 실행 환경 준비 중")
+        precondition(RepoStart.phase(player:"Direct3D:",runner:"") == "그래픽 준비 중")
+        precondition(RepoStart.phase(player:"Steam - App ID",runner:"") == "메뉴 불러오는 중")
+        precondition(RepoStart.phase(player:"Switch to UI Inputs",runner:"") == nil)
+        precondition(RepoStart.phase(player:"",runner:"=== game exited status=0") == nil)
         let scan = Manifest.scan(in: temp)
         precondition(scan.count == 1 && scan[0].state == .ready && scan[0].game.title == "PEAK")
         precondition(Manifest(fixture.replacingOccurrences(of: "\"4\"", with: "\"1026\""), in: temp)?.state == .installing)
@@ -43,6 +52,10 @@ struct Checks {
         precondition(copy == lib)
         let msi = Game(title: "한글", file:URL(fileURLWithPath:"/tmp/한 글/setup.msi"))
         precondition(Runtime.Command.launch(msi,.ready)!.args == ["msiexec","/i","Z:\\tmp\\한 글\\setup.msi"])
+        guard fm.fileExists(atPath:Runtime.probe.path) else {
+            print("Launch states, library, Steam and MSI passed. Optional Wine test not installed.")
+            return
+        }
         let exe = Game(title: "Graphics", file: Runtime.probe)
         let proc = try Runtime.Command.launch(exe, .ready)!.start { _ in }
         proc.waitUntilExit()

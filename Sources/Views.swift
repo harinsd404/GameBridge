@@ -67,6 +67,7 @@ struct GameCard: View {
     let game:Game
     @State private var hover = false
     private var state:GameState { model.states[game.id] ?? .available }
+    private var starting:Bool { model.useMac && game.steam == 3241660 && !model.repoStatus.isEmpty }
     private var source:String {
         guard game.steam != nil else { return state == .missing ? "파일 없음" : (game.isMSI ? "Windows 설치 파일" : "Windows 실행 파일") }
         switch state {
@@ -98,13 +99,20 @@ struct GameCard: View {
             Cover(game:game).aspectRatio(1.96,contentMode:.fit)
                 .overlay(alignment:.topTrailing) { options }
             HStack(spacing:8) {
-                Image(systemName:game.steam == nil ? "doc" : "gamecontroller").font(.system(size:15))
-                Text(source).font(.system(size:13,weight:.medium)).lineLimit(1)
-                Spacer()
-                Button { model.play(game) } label: {
-                    Label(game.isMSI && state == .ready ? "설치" : state.action, systemImage:state.symbol)
-                        .labelStyle(.titleAndIcon).frame(minWidth:51)
-                }.buttonStyle(ActionStyle(prominent:true,compact:true)).accessibilityLabel(game.title + " " + state.action)
+                if starting {
+                    ProgressView().controlSize(.small).tint(mint)
+                    Text(model.repoStatus).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(mint)
+                    Spacer()
+                    Button("Steam 보기") { model.details(3241660) }.buttonStyle(ActionStyle(compact:true))
+                } else {
+                    Image(systemName:game.steam == nil ? "doc" : "gamecontroller").font(.system(size:15))
+                    Text(source).font(.system(size:13,weight:.medium)).lineLimit(1)
+                    Spacer()
+                    Button { model.play(game) } label: {
+                        Label(game.isMSI && state == .ready ? "설치" : state.action, systemImage:state.symbol)
+                            .labelStyle(.titleAndIcon).frame(minWidth:51)
+                    }.buttonStyle(ActionStyle(prominent:true,compact:true)).accessibilityLabel(game.title + " " + state.action)
+                }
             }.foregroundStyle(muted).padding(.horizontal,18).frame(height:61)
         }
         .background(panel).clipShape(RoundedRectangle(cornerRadius:17))
@@ -158,8 +166,11 @@ struct LibraryView: View {
                 Text("Mac용 Steam · Proton-ish").tag(true)
                 Text("Windows용 Steam · Wine").tag(false)
             }
+            Button("설치 안내 열기") { NSWorkspace.shared.open(URL(string:"https://github.com/somonox/GameBridge#readme")!) }
             if model.useMac {
-                Button("Proton-ish 열기") { NSWorkspace.shared.open(MacSteam.proton) }
+                Button("Proton-ish 열기") {
+                    if !NSWorkspace.shared.open(MacSteam.proton) { model.failure = "Proton-ish를 찾을 수 없습니다. 설치 안내를 확인하세요." }
+                }
                 Button("Mac용 Steam 게임 폴더 열기") { NSWorkspace.shared.open(MacSteam.library.appendingPathComponent("common")) }
             }
             Divider()

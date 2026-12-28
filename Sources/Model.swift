@@ -17,6 +17,8 @@ import UniformTypeIdentifiers
     @Published var showAdd = false
     @Published var toRemove: Game?
     @Published var filter = ""
+    @Published private(set) var repoStatus = ""
+    private var repoWatch: Task<Void,Never>?
     private var writeAllowed = true
     private var ticket = UUID()
     private var lastLaunch = Date.distantPast
@@ -122,6 +124,18 @@ import UniformTypeIdentifiers
             failure = "실행할 수 없습니다. " + error.localizedDescription
         }
     }
+    private func watchRepo() {
+        let progress = RepoStart()
+        repoStatus = "Steam 연결 중 · 0초"
+        repoWatch = Task { [weak self] in
+            defer { self?.repoStatus = "" }
+            for second in 1...180 {
+                do { try await Task.sleep(for:.seconds(1)) } catch { return }
+                guard self != nil, let phase = progress.phase() else { return }
+                self?.repoStatus = "\(phase) · \(second)초"
+            }
+        }
+    }
     func native(_ request: MacSteam.Request, label: String) {
         guard MacSteam.enabled, MacSteam.engineInstalled else {
             failure = "Mac용 Steam 연결을 확인하세요. 설정에서 Proton-ish를 열어 Steam과 Highball의 설치 상태를 확인할 수 있습니다."
@@ -130,20 +144,25 @@ import UniformTypeIdentifiers
         guard Date().timeIntervalSince(lastLaunch) > 1.2 else { return }
         lastLaunch = Date()
         let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
+        let track = request == .play(3241660)
+        if track { watchRepo() }
+        config.activates = !track || NSRunningApplication.runningApplications(withBundleIdentifier:"com.valvesoftware.steam").isEmpty
         NSWorkspace.shared.open([request.address], withApplicationAt:MacSteam.launcher, configuration:config) { [weak self] _, error in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if let error { self.failure = "Steam을 열 수 없습니다. " + error.localizedDescription }
+                if let error {
+                    if track { self.repoWatch?.cancel() }
+                    self.failure = "Steam을 열 수 없습니다. " + error.localizedDescription
+                }
                 else { self.message(label) }
             }
         }
     }
     func play(_ game: Game) {
-        refresh()
-        let state = states[game.id] ?? .available
-        if state == .missing { pickFile(replacing: game); return }
         if useMac, let id = game.steam {
+            if id == 3241660 && !repoStatus.isEmpty { return }
+            let state = MacSteam.state(for:id)
+            if state != states[game.id] { states[game.id] = state }
             let label: String
             switch state {
             case .available, .missing: label = "Mac용 Steam에 \(game.title) 설치를 요청했어요. Steam에서 설치를 확인하세요."
@@ -153,6 +172,9 @@ import UniformTypeIdentifiers
             native(.action(for:id,state:state), label:label)
             return
         }
+        refresh()
+        let state = states[game.id] ?? .available
+        if state == .missing { pickFile(replacing: game); return }
         guard let cmd = Runtime.Command.launch(game, state) else { failure = "이 바로가기를 실행할 수 없습니다."; return }
         if game.steam != nil {
             let text: String
@@ -182,7 +204,8 @@ import UniformTypeIdentifiers
         if checking { return "DirectX 11을 확인하고 있습니다." }
         if !notice.isEmpty { return notice }
         if useMac {
-            if !macReady { return "톱니바퀴 메뉴에서 Proton-ish를 열고 설치 상태를 확인하세요." }
+            if !MacSteam.enabled { return "Steam 사본에 Proton-ish가 필요합니다. 설정에서 설치 안내를 여세요." }
+            if !macReady { return "Proton-ish에서 Highball의 Set Up을 누른 다음 새로고침하세요." }
             return "Mac용 Steam 계정을 사용합니다. 설치 버튼을 누른 뒤 Steam에서 다운로드를 확인하세요."
         }
         if library.games.contains(where: { $0.steam != nil && states[$0.id] == .ready }) {
