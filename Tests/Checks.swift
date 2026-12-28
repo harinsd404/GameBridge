@@ -70,6 +70,7 @@ struct Checks {
             "name"   "PEAK"
             "StateFlags"  "4"
             "installdir"  "PEAK"
+            "SizeOnDisk"  "2234876521"
         }
         """
         try fixture.write(to: temp.appendingPathComponent("appmanifest_3527290.acf"), atomically: true, encoding: .utf8)
@@ -84,13 +85,27 @@ struct Checks {
         precondition(RepoStart.phase(player:"",runner:"=== game exited status=0") == nil)
         let scan = Manifest.scan(in: temp)
         precondition(scan.count == 1 && scan[0].state == .ready && scan[0].game.title == "PEAK")
+        let alias = Game(title:"my shortcut",steam:3527290)
+        let removal = SteamUninstall(alias,useMac:true,in:temp)!
+        precondition(removal.title == "PEAK" && removal.bytes == 2234876521)
+        precondition(removal.request.address.absoluteString == "steam://uninstall/3527290")
+        let windows = SteamUninstall(alias,useMac:false,in:temp)!
+        precondition(windows != removal && windows.windowsCommand.args.suffix(2) == ["--","steam://uninstall/3527290"])
+        precondition(!alias.canUninstall(.available) && !alias.canUninstall(.installing) && !alias.canUninstall(.missing))
+        precondition(!Game(title:"Shared",steam:228980).canUninstall(.ready))
+        precondition(!Game(title:"Example",file:temp).canUninstall(.ready))
+        precondition(SteamUninstall(Game.featuredGames[0],useMac:true,in:temp) == nil)
         var index = ManifestIndex()
         let file = temp.appendingPathComponent("appmanifest_3527290.acf")
         let folder = temp.appendingPathComponent("common/PEAK")
         let downloading = temp.appendingPathComponent("downloading/3527290")
         precondition(index.scan(in:temp).count == 1 && index.reads == 1)
         precondition(index.scan(in:temp).first?.state == .ready && index.reads == 0)
+        try fm.createDirectory(at:downloading,withIntermediateDirectories:true)
+        precondition(SteamUninstall(alias,useMac:true,in:temp) == nil)
+        try fm.removeItem(at:downloading)
         try fm.removeItem(at:folder)
+        precondition(SteamUninstall(alias,useMac:true,in:temp) == nil)
         precondition(index.scan(in:temp).first?.state == .available && index.reads == 0)
         try fm.createDirectory(at:downloading,withIntermediateDirectories:true)
         precondition(index.scan(in:temp).first?.state == .installing && index.reads == 0)
@@ -98,8 +113,12 @@ struct Checks {
         try fm.removeItem(at:downloading)
         let renamed = fixture.replacingOccurrences(of:"PEAK",with:"Peak")
         try renamed.write(to:file,atomically:false,encoding:.utf8)
+        precondition(SteamUninstall(alias,useMac:true,in:temp) != removal)
         precondition(index.scan(in:temp).first?.game.title == "Peak" && index.reads == 1)
         try "incomplete".write(to:file,atomically:true,encoding:.utf8)
+        precondition(SteamUninstall(alias,useMac:true,in:temp) == nil)
+        try fixture.replacingOccurrences(of:"3527290",with:"3241660").write(to:file,atomically:true,encoding:.utf8)
+        precondition(SteamUninstall(alias,useMac:true,in:temp) == nil)
         precondition(index.scan(in:temp).isEmpty)
         try fixture.write(to:file,atomically:true,encoding:.utf8)
         precondition(index.scan(in:temp).first?.state == .ready)
@@ -107,6 +126,13 @@ struct Checks {
         precondition(index.scan(in:temp).count == 1 && index.reads == 1)
         try fm.removeItem(at:file)
         precondition(index.scan(in:temp).isEmpty)
+        precondition(SteamUninstall(alias,useMac:true,in:temp) == nil)
+        var retained = Library(games:[])
+        _ = retained.update(from:scan)
+        let statusAfter = retained.update(from:index.scan(in:temp))
+        precondition(retained.games == [scan[0].game])
+        precondition((statusAfter[alias.id] ?? .available).action == "설치" && !retained.hidden.contains(alias.id))
+        print("Steam uninstall routing, identity, size, download guards and reinstall card passed")
         precondition(Manifest(fixture.replacingOccurrences(of: "\"4\"", with: "\"1026\""), in: temp)?.state == .installing)
         precondition(Manifest(fixture.replacingOccurrences(of: "\"4\"", with: "\"2\""), in: temp)?.state == .available)
         precondition(Game.appID("https://store.steampowered.com/app/3527290/PEAK/?l=koreana") == 3527290)

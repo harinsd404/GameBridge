@@ -6,9 +6,17 @@
 <key>CFBundleExecutable</key><string>GameBridge</string>
 <key>CFBundleIconFile</key><string>GameBridge.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.2.0</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>LSMinimumSystemVersion</key><string>14.6</string>
+<key>CFBundleShortVersionString</key><string>2.2.1</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>SUFeedURL</key><string>https://github.com/somonox/GameBridge/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>2h4E/LZ+0pTeQLKUjrNZ1nTHhlrx9ogiTDOVES+fCGg=</string>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUScheduledCheckInterval</key><integer>86400</integer>
+<key>SUAutomaticallyUpdate</key><true/>
+<key>SUSendsSystemProfile</key><false/>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>게임에서 음성 채팅을 사용할 때 마이크를 연결합니다.</string>
 <key>CFBundleDevelopmentRegion</key><string>ko</string>

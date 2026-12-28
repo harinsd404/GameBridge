@@ -84,12 +84,24 @@ report() {
   shift
   if "$@"; then say "✓ $title"; else say "– $title 확인 필요"; missing=1; fi
 }
+proton_ready() {
+  if [[ -d "$gamebridge/Contents/Resources/NotProtonApp_NotProtonApp.bundle" ]]; then
+    if [[ -d "$gamebridge/Contents/Resources/Payload" ]]; then
+      check_helper "$gamebridge"
+    else
+      signed_app "$gamebridge" local.gamebridge.launcher &&
+        "$gamebridge/Contents/MacOS/GameBridge" --check-proton-components >/dev/null
+    fi
+  else
+    signed_app "$pi" "$domain"
+  fi
+}
 check_all() {
   local missing=0
   report "Rosetta" rosetta
   report "Mac용 Steam" valve_app "$steam"
   report "Steam 업데이트" initialized
-  report "Proton-ish" signed_app "$pi" "$domain"
+  report "Proton-ish" proton_ready
   report "전용 Steam 연결" integrated
   report "Highball 엔진 등록" registered
   report "GameBridge" signed_app "$gamebridge" local.gamebridge.launcher
@@ -193,11 +205,16 @@ prepare_engine() {
     return 0
   fi
   if [[ "$highball" == "$support/Highball" && ! -e "$engine" && -z "${HIGHBALL_HOME:-}" && ! -e "$support/Highball/config.json" ]] && check_helper "$pi"; then
+    if (( $+functions[install_from_bundle] )) && [[ -d "$embedded/downloads" ]]; then
+      install_from_bundle
+      return 0
+    fi
     say "  Highball Wine 11 (r29)을 받습니다. D3DMetal 약관에는 자동 동의하지 않습니다."
     if "$helper" install --manifest "$manifest" 2>&1 |
          awk '/^progress / { if ($4+0>0) { x=int($3*10/$4); if (prev!=$2 || part!=x) { printf "  %s %d%%\n",$2,x*10; fflush() }; prev=$2; part=x } next } {print; fflush()}' &&
        verify_hash "$engine/engine/bin/wine" "$loader_sha"; then return 0; fi
   fi
+  if (( $+functions[install_from_bundle] )); then fail "기존 Highball 경로와 r29 설치 상태를 확인하세요. 기존 엔진을 보존했습니다.";fi
   say "  기존 설정이나 다른 버전이 감지됐거나 엔진을 받지 못했습니다."
   say "  다음 화면에서 Highball → Download → Download without D3DMetal을 선택하세요."
 }
@@ -298,4 +315,4 @@ main() {
   open "$gamebridge"
 }
 script_dir="${0:A:h}"
-main "$@"
+if [[ "${1:-}" != --load-library ]]; then main "$@"; fi

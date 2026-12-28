@@ -1,9 +1,9 @@
 import SwiftUI
 
 let mint = Color(red:0.43, green:0.93, blue:0.78)
-private let muted = Color(red:0.64, green:0.68, blue:0.75)
+let muted = Color(red:0.64, green:0.68, blue:0.75)
 private let canvasColor = Color(red:0.066,green:0.076,blue:0.103)
-private let panel = Color(red:0.113,green:0.127,blue:0.161)
+let panel = Color(red:0.113,green:0.127,blue:0.161)
 
 struct ActionStyle: ButtonStyle {
     var prominent = false
@@ -23,7 +23,7 @@ struct ActionStyle: ButtonStyle {
             .contentShape(Rectangle())
     }
 }
-private enum Artwork {
+enum Artwork {
     static func resource(_ name: String) -> NSImage {
         guard let path = Bundle.main.url(forResource:name, withExtension:"png"),
               let image = NSImage(contentsOf:path) else { return NSImage(size:.zero) }
@@ -34,7 +34,7 @@ private enum Artwork {
     static let brand = resource("Brand")
 }
 
-private struct Cover: View {
+private struct FallbackCover: View {
     let game:Game
     var body: some View {
         GeometryReader { geo in
@@ -61,6 +61,25 @@ private struct Cover: View {
         }
     }
 }
+struct Cover: View {
+    let game: Game
+    @State private var banner: NSImage?
+    var body: some View {
+        ZStack {
+            if let banner {
+                Image(nsImage:banner).resizable().scaledToFit().accessibilityLabel(game.title)
+            } else {
+                FallbackCover(game:game)
+            }
+        }
+        .task(id:game.steam) {
+            banner = nil
+            guard let id = game.steam, let data = await SteamBanner.shared.load(id),
+                  !Task.isCancelled else { return }
+            banner = NSImage(data:data)
+        }
+    }
+}
 struct GameCard: View {
     @ObservedObject var model:Model
     let game:Game
@@ -77,6 +96,10 @@ struct GameCard: View {
     }
     private var options: some View {
         Menu {
+            if game.steam != nil && model.canProfile {
+                Button("게임별 성능 설정…") { model.profileGame = game }.disabled(model.installingMetal)
+                Divider()
+            }
             if let id = game.steam {
                 Button("Steam 상점에서 보기") { model.storePage(id) }
                 Button("Steam 라이브러리 열기") { model.details(id) }
@@ -86,7 +109,11 @@ struct GameCard: View {
                 Button("파일 다시 지정…") { model.pickFile(replacing:game) }
             }
             Divider()
-            Button("목록에서 삭제…", role:.destructive) { model.toRemove = game }
+            Button("목록에서만 삭제…") { model.toRemove = game }
+            if game.canUninstall(state) {
+                Button("게임 삭제…", role:.destructive) { model.askToUninstall(game) }
+                    .disabled(starting || (game.steam == 3241660 && model.installingMetal))
+            }
         } label: {
             Image(systemName:"ellipsis").font(.system(size:15,weight:.bold)).frame(width:30,height:30)
                 .background(.black.opacity(0.42),in:Circle()).contentShape(Circle())
@@ -95,7 +122,15 @@ struct GameCard: View {
     }
     var body: some View {
         VStack(spacing:0) {
-            Cover(game:game).aspectRatio(1.96,contentMode:.fit)
+            Cover(game:game).aspectRatio(460.0/215,contentMode:.fit)
+                .overlay(alignment:.topLeading) {
+                    let saved = model.favorites.contains(game.id)
+                    Button { model.favorite(game) } label: {
+                        Image(systemName:saved ? "heart.fill" : "heart").font(.system(size:14,weight:.semibold))
+                            .foregroundStyle(saved ? mint : .white).frame(width:30,height:30)
+                            .background(.black.opacity(0.50),in:Circle())
+                    }.buttonStyle(.plain).padding(10).accessibilityLabel(game.title + (saved ? " 즐겨찾기 해제" : " 즐겨찾기 추가"))
+                }
                 .overlay(alignment:.topTrailing) { options }
             HStack(spacing:8) {
                 if starting {
@@ -104,15 +139,21 @@ struct GameCard: View {
                     Spacer()
                     Button("Steam 보기") { model.details(3241660) }.buttonStyle(ActionStyle(compact:true))
                 } else {
-                    Image(systemName:game.steam == nil ? "doc" : "gamecontroller").font(.system(size:15))
-                    Text(source).font(.system(size:13,weight:.medium)).lineLimit(1)
-                    Spacer()
+                    if let transfer = model.transfers[game.id] {
+                        TransferBar(value:transfer,compact:true)
+                    } else {
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(game.title).foregroundStyle(.white).font(.headline).lineLimit(1)
+                            Text(source).font(.caption).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength:0)
                     Button { model.play(game) } label: {
-                        Label(game.isMSI && state == .ready ? "설치" : state.action, systemImage:state.symbol)
-                            .labelStyle(.titleAndIcon).frame(minWidth:51)
-                    }.buttonStyle(ActionStyle(prominent:true,compact:true)).accessibilityLabel(game.title + " " + state.action)
+                        Label(game.isMSI && state == .ready ? "설치" : (state == .installing ? "보기" : state.action), systemImage:state.symbol)
+                            .labelStyle(.titleAndIcon)
+                    }.buttonStyle(ActionStyle(prominent:state == .ready,compact:true)).accessibilityLabel(game.title + " " + state.action)
                 }
-            }.foregroundStyle(muted).padding(.horizontal,18).frame(height:61)
+            }.foregroundStyle(muted).padding(.horizontal,12).frame(height:63)
         }
         .background(panel).clipShape(RoundedRectangle(cornerRadius:17))
         .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(.white.opacity(hover ? 0.23 : 0.09)))
@@ -158,7 +199,7 @@ struct LibraryView: View {
     @ObservedObject var model:Model
     @State private var dragging = false
     @Environment(\.scenePhase) private var phase
-    private var watchingLibrary: Bool { phase == .active && model.repoStatus.isEmpty }
+    private var watchingLibrary: Bool { phase == .active && model.repoStatus.isEmpty && !model.showSetup }
     private func performance(_ settings: HighballSettings) -> some View {
         let selection = Binding(get:{ settings },set:model.setPerformance)
         return Menu {
@@ -173,12 +214,19 @@ struct LibraryView: View {
             Toggle("MSync 사용",isOn:selection.msync)
             Toggle("Metal 성능 표시",isOn:selection.hud)
             Divider()
-            Button("기본 설정으로 복원") { model.setPerformance(HighballSettings()) }
-                .disabled(settings == HighballSettings())
+            if model.engine.supported || model.customMetal {
+                Toggle("R.E.P.O. 전용 Metal 모듈 · 실험",isOn:Binding(get:{model.customMetal},set:model.changeMetal))
+                    .disabled(model.installingMetal)
+                Divider()
+            }
+            Button("기본 설정으로 복원") {
+                model.setPerformance(HighballSettings())
+                if model.customMetal { model.changeMetal(false) }
+            }.disabled(model.installingMetal || (settings == HighballSettings() && !model.customMetal))
         } label: {
             HStack(spacing:6) {
                 Image(systemName:"speedometer")
-                Text(settings.limit == .automatic ? "성능" : "성능 · \(settings.limit.rawValue) FPS")
+                Text("전역 설정")
                 Image(systemName:"chevron.down").font(.system(size:9,weight:.bold))
             }
             .font(.system(size:13,weight:.semibold)).padding(.horizontal,12).frame(height:36)
@@ -195,11 +243,10 @@ struct LibraryView: View {
                 Text("Mac용 Steam · Proton-ish").tag(true)
                 Text("Windows용 Steam · Wine").tag(false)
             }
-            Button("설치 안내 열기") { NSWorkspace.shared.open(URL(string:"https://github.com/somonox/GameBridge#readme")!) }
+            Button("게임 실행 환경 설치…") { model.showSetup = true }
+            Button("Proton-ish 관리…") { model.showProton = true }
+            Button("업데이트 설정…") { showUpdates = true }
             if model.useMac {
-                Button("Proton-ish 열기") {
-                    if !NSWorkspace.shared.open(MacSteam.proton) { model.failure = "Proton-ish를 찾을 수 없습니다. 설치 안내를 확인하세요." }
-                }
                 Button("Mac용 Steam 게임 폴더 열기") { NSWorkspace.shared.open(MacSteam.library.appendingPathComponent("common")) }
             }
             Divider()
@@ -218,32 +265,101 @@ struct LibraryView: View {
                 .background(.white.opacity(0.065),in:RoundedRectangle(cornerRadius:10))
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("실행 환경 설정")
     }
-    private var header: some View {
-        HStack(spacing:10) {
-            Image(nsImage:Artwork.brand).resizable().frame(width:46,height:46).padding(.leading,-4)
-            Text("GameBridge").font(.system(size:22,weight:.bold,design:.rounded)).tracking(-0.4)
-            Spacer()
-            if let store = model.highball { performance(store.settings) }
-            Button { model.openSteam() } label: {
-                Label(model.clientTitle + " 열기",systemImage:"arrow.up.forward.app").labelStyle(.titleAndIcon)
-            }.buttonStyle(ActionStyle()).keyboardShortcut("s",modifiers:[.command,.shift])
-            tools
+    @State private var shelf = Shelf.all
+    @State private var selected = ""
+    @State private var showUpdates = false
+    @StateObject private var updates = UpdateCenter()
+    @FocusState private var searching:Bool
+
+    private func games(_ tab:Shelf) -> [Game] {
+        model.library.games.filter { game in
+            switch tab {
+            case .all: return true
+            case .favorites: return model.favorites.contains(game.id)
+            case .installed: return model.states[game.id] == .ready
+            case .downloads: return model.states[game.id] == .installing
+            case .monitor: return false
+            }
         }
-        .padding(.top,6).padding(.bottom,18).padding(.horizontal,30)
     }
-    private var heading: some View {
-        HStack(spacing:10) {
-            Text("내 게임").font(.system(size:25,weight:.bold))
-            Text("\(model.library.games.count)").font(.system(size:14,weight:.bold,design:.rounded))
-                .foregroundStyle(mint).padding(.horizontal,8).padding(.vertical,3).background(mint.opacity(0.1),in:Capsule())
-            Spacer()
-            if model.library.games.count > 2 || !model.filter.isEmpty {
+    private func tab(_ item:Shelf) -> some View {
+        Button {
+            model.filter = ""
+            shelf = item
+            model.refresh()
+        } label: {
+            HStack(spacing:10) {
+                Image(systemName:item.symbol).frame(width:18)
+                Text(item.rawValue).font(.system(size:13,weight:.semibold))
+                Spacer(minLength:0)
+                if item != .monitor {
+                    Text(String(games(item).count)).font(.system(size:12,weight:.medium,design:.rounded)).monospacedDigit()
+                }
+            }.padding(.horizontal,12).frame(height:38)
+            .foregroundStyle(shelf == item ? mint : Color.white.opacity(0.76))
+            .background(mint.opacity(shelf == item ? 0.12 : 0),in:RoundedRectangle(cornerRadius:10))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    private var sidebar:some View {
+        VStack(alignment:.leading,spacing:5) {
+            HStack(spacing:6) {
+                Image(nsImage:Artwork.brand).resizable().frame(width:37,height:37)
+                Text("GameBridge").font(.system(size:19,weight:.bold,design:.rounded)).tracking(-0.5)
+            }.padding(.bottom,23).padding(.leading,3)
+            ForEach(Shelf.allCases,id:\.self) { item in
+                if item == .downloads { Divider().padding(.vertical,11).padding(.horizontal,9) }
+                tab(item)
+            }
+            Spacer(minLength:16)
+            Button { showUpdates = true } label: {
+                HStack(spacing:9) {
+                    Image(systemName:"arrow.triangle.2.circlepath")
+                    Text("업데이트")
+                    Spacer()
+                    Text(UpdateCenter.version).font(.caption.monospacedDigit())
+                }.padding(11).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(muted)
+            Button { model.showProton = true } label: {
+                VStack(alignment:.leading,spacing:7) {
+                    HStack(spacing:7) {
+                        Circle().fill((model.useMac ? model.macReady : Runtime.installed) ? mint : .orange).frame(width:7,height:7)
+                        Text(model.useMac ? (model.macReady ? "Proton-ish 내장" : "연결 확인 필요") : "Wine").fontWeight(.semibold)
+                        Spacer()
+                        Image(systemName:"chevron.right").font(.caption2)
+                    }
+                    Text(model.clientTitle).font(.caption).foregroundStyle(muted)
+                }.padding(13).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
+            }.buttonStyle(.plain).help("Proton-ish 관리")
+        }.padding(.horizontal,13).padding(.top,12).padding(.bottom,16).frame(width:192)
+        .background(Color(red:0.048,green:0.056,blue:0.077).ignoresSafeArea())
+    }
+    private var header:some View {
+        HStack(spacing:9) {
+            Text(shelf.rawValue).font(.system(size:23,weight:.bold)).lineLimit(1)
+            Spacer(minLength:4)
+            if shelf != .downloads && shelf != .monitor {
                 HStack(spacing:7) {
                     Image(systemName:"magnifyingglass").foregroundStyle(muted)
-                    TextField("게임 검색",text:$model.filter).textFieldStyle(.plain)
-                    if !model.filter.isEmpty { Button { model.filter = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain) }
-                }.padding(.horizontal,10).frame(width:164,height:32).background(panel,in:RoundedRectangle(cornerRadius:9))
+                    TextField("게임 검색",text:$model.filter).textFieldStyle(.plain).focused($searching)
+                    if !model.filter.isEmpty {
+                        Button { model.filter = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal,10).frame(minWidth:98,idealWidth:152,maxWidth:186).frame(height:36)
+                    .background(panel,in:RoundedRectangle(cornerRadius:10))
             }
+            if let store = model.highball { performance(store.settings) }
+            Button { model.openSteam() } label: {
+                Label("Steam 열기",systemImage:"arrow.up.forward.app").labelStyle(.titleAndIcon)
+            }.buttonStyle(ActionStyle()).keyboardShortcut("s",modifiers:[.command,.shift])
+            tools
+        }.padding(.top,9).padding(.bottom,19).padding(.horizontal,24)
+    }
+    private var heading:some View {
+        HStack(spacing:8) {
+            Text(model.filter.isEmpty ? "내 게임" : "검색 결과").font(.system(size:18,weight:.bold))
+            Text("\(filtered.count)").foregroundStyle(mint).font(.system(size:15,weight:.semibold,design:.rounded))
+            Spacer()
             Menu {
                 Button("Steam 게임 추가…") { model.showAdd = true }
                 Button("Windows 파일 추가…") { model.pickFile() }
@@ -264,71 +380,100 @@ struct LibraryView: View {
                 }.padding(.horizontal,12).frame(height:32)
                     .background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:9))
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        }.padding(.horizontal,30).padding(.top,23).padding(.bottom,16)
+        }
+    }
+    private var filtered:[Game] {
+        games(shelf).filter { model.filter.isEmpty || $0.title.localizedCaseInsensitiveContains(model.filter) }
+    }
+    private var library: some View {
+        let items = filtered
+        let banners = items.filter { $0.steam != nil }
+        let hero = banners.first { $0.id == selected } ?? banners.first { model.states[$0.id] == .ready } ?? banners.first
+        return VStack(alignment:.leading,spacing:15) {
+            if shelf == .all && model.filter.isEmpty, let hero {
+                Spotlight(model:model,profiles:model.profiles,game:hero,options:banners,selected:$selected).padding(.bottom,4)
+            }
+            heading
+            if items.isEmpty {
+                VStack(spacing:13) {
+                    Image(systemName:shelf.symbol).foregroundStyle(mint).font(.system(size:32))
+                    Text(!model.filter.isEmpty ? "검색 결과가 없어요." : (shelf == .favorites ? "게임 카드에서 하트를 누르면 여기에 모여요." : "라이브러리에서 게임을 추가하거나 설치하세요."))
+                }.foregroundStyle(muted).frame(maxWidth:.infinity,minHeight:215)
+            } else {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:224,maximum:365),spacing:15)],spacing:16) {
+                    ForEach(items) { game in GameCard(model:model,game:game) }
+                }
+            }
+        }
     }
     private var footer:some View {
-        HStack(spacing:9) {
-            Circle().fill((model.useMac ? model.macReady : Runtime.installed) ? mint : Color.orange).frame(width:7,height:7)
-            Text(model.useMac ? (model.macReady ? "Proton-ish" : "Proton-ish 확인 필요") : (Runtime.installed ? "Wine 10.0" : "Wine 없음")).fontWeight(.medium)
-            Text("·")
-            Text(model.useMac ? "Highball" : "DXMT")
-            Text("·")
-            Text(model.useMac ? "Mac용 Steam" : "DirectX 11")
+        HStack(spacing:8) {
+            if !model.notice.isEmpty || model.checking || (model.useMac && !model.macReady) {
+                Image(systemName:"info.circle").foregroundStyle(mint)
+                Text(model.prompt).lineLimit(2).help(model.prompt)
+            } else {
+                Button { NSWorkspace.shared.open(model.useMac ? MacSteam.library.appendingPathComponent("common") : Runtime.drive) } label: {
+                    Label(model.useMac ? "게임 폴더" : "C 드라이브",systemImage:"folder").labelStyle(.titleAndIcon)
+                }.buttonStyle(.plain)
+            }
             Spacer()
-            if !model.free.isEmpty { Image(systemName:"internaldrive"); Text("\(model.free) 여유") }
-            Divider().frame(height:13).padding(.horizontal,6)
-            Button { NSWorkspace.shared.open(model.useMac ? MacSteam.library.appendingPathComponent("common") : Runtime.drive) } label: {
-                Label(model.useMac ? "게임 폴더" : "C 드라이브",systemImage:"folder").labelStyle(.titleAndIcon)
-            }.buttonStyle(.plain)
-        }.font(.system(size:12)).foregroundStyle(muted).padding(.horizontal,30).frame(height:48)
+            if !model.free.isEmpty { Image(systemName:"internaldrive"); Text("\(model.free) 여유").fixedSize() }
+        }.font(.system(size:12)).foregroundStyle(muted).padding(.horizontal,24).frame(height:43)
     }
-    var body: some View {
-        VStack(spacing:0) {
-            header
-            Divider().opacity(0.65)
-            heading
-            ScrollView {
-                let items = model.items
-                if items.isEmpty {
-                    VStack(spacing:12) {
-                        Image(systemName:"gamecontroller").font(.system(size:35)).foregroundStyle(mint)
-                        Text(model.filter.isEmpty ? "게임 추가에서 Steam 게임이나 Windows 파일을 선택하세요." : "검색 결과가 없습니다.")
-                    }.foregroundStyle(muted).frame(maxWidth:.infinity,minHeight:215)
-                } else {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:304,maximum:480),spacing:18)],spacing:18) {
-                        ForEach(items) { game in GameCard(model:model, game:game) }
-                    }.padding(.horizontal,30)
-                }
-                HStack(spacing:9) {
-                    Image(systemName:model.notice.isEmpty ? "info.circle" : "checkmark.circle").foregroundStyle(model.notice.isEmpty ? muted : mint)
-                    Text(model.prompt).font(.system(size:13)).foregroundStyle(muted).lineLimit(2)
-                    Spacer(minLength:0)
-                }.padding(.horizontal,32).padding(.top,14).padding(.bottom,18)
-            }.scrollBounceBehavior(.basedOnSize)
-            Divider().opacity(0.65)
-            footer
+    var body:some View {
+        HStack(spacing:0) {
+            sidebar
+            Divider()
+            VStack(spacing:0) {
+                header
+                ScrollView {
+                    Group {
+                        switch shelf {
+                        case .monitor: PerformanceView(model:model,profiles:model.profiles)
+                        case .downloads: DownloadList(model:model,games:games(.downloads))
+                        default: library
+                        }
+                    }.padding(.horizontal,24).padding(.bottom,18)
+                }.id(shelf).scrollBounceBehavior(.basedOnSize)
+                Divider().opacity(0.65)
+                footer
+            }
         }
-        .frame(minWidth:700,minHeight:510)
+        .frame(minWidth:904,minHeight:602)
         .background(canvasColor.ignoresSafeArea()).foregroundStyle(.white)
+        .onAppear { updates.start() }
+        .sheet(isPresented:$showUpdates) { UpdatePanel(updates:updates) }
+        .sheet(item:$model.profileGame) { game in
+            if let id = game.steam {
+                ProfilePanel(model:model,profiles:model.profiles,game:game,id:id,profile:model.profiles.value(id))
+            }
+        }
+        .onChange(of:model.library.games.count) { old,new in if new > old && shelf != .downloads { shelf = .all } }
         .overlay { if dragging { RoundedRectangle(cornerRadius:19).strokeBorder(mint,lineWidth:3).allowsHitTesting(false) } }
-        .dropDestination(for: URL.self) { files,_ in model.addFiles(files); return true } isTargeted: { dragging = $0 }
+        .dropDestination(for: URL.self) { files,_ in model.addFiles(files); shelf = .all; return true } isTargeted: { dragging = $0 }
         .task(id:watchingLibrary) {
             guard watchingLibrary else { return }
             while !Task.isCancelled {
                 let transferring = model.states.values.contains(.installing)
-                do { try await Task.sleep(for:.seconds(transferring ? 6 : 20),tolerance:.seconds(1)) }
+                do { try await Task.sleep(for:.seconds(transferring || shelf == .downloads ? 1 : 8),tolerance:.milliseconds(200)) }
                 catch { return }
                 guard !Task.isCancelled else { return }
                 model.refresh()
             }
         }
         .onChange(of:phase) { _,value in if value == .active { model.refresh() } }
+        .sheet(isPresented:$model.showSetup) { SetupView(model:model) }
+        .sheet(isPresented:$model.showProton, onDismiss:{ model.refresh(force:true) }) { ProtonManager(model:model) }
         .sheet(isPresented:$model.showAdd) { AddSteam(model:model) }
         .alert("실행기 알림", isPresented:Binding(get:{model.failure != nil},set:{ if !$0 {model.failure = nil} })) {
             Button("확인") { model.failure = nil }
             Button("로그 보기") { NSWorkspace.shared.open(Runtime.logs) }
         } message: { Text(model.failure ?? "") }
-        .alert("목록에서 삭제할까요?",isPresented:Binding(get:{model.toRemove != nil},set:{if !$0 {model.toRemove = nil}}),presenting:model.toRemove) { game in
+        .alert("게임을 삭제할까요?",isPresented:Binding(get:{model.toUninstall != nil},set:{if !$0 {model.toUninstall = nil}}),presenting:model.toUninstall) { target in
+            Button("취소",role:.cancel) {}
+            Button("Steam에서 삭제…",role:.destructive) { model.uninstall(target) }
+        } message: { target in Text("\(target.title)\n\(target.description)") }
+        .alert("목록에서만 삭제할까요?",isPresented:Binding(get:{model.toRemove != nil},set:{if !$0 {model.toRemove = nil}}),presenting:model.toRemove) { game in
             Button("취소",role:.cancel) {}
             Button("목록에서 삭제",role:.destructive) { model.remove(game) }
         } message: { game in Text("\(game.title) 바로가기만 삭제합니다. 설치 파일과 저장 데이터는 유지됩니다.") }

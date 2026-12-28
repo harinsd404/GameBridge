@@ -7,6 +7,10 @@ struct Game: Identifiable, Codable, Equatable {
     var file: URL?
     var id: String { steam.map { "steam-\($0)" } ?? file?.path ?? "" }
     var isMSI: Bool { file?.pathExtension.lowercased() == "msi" }
+    func canUninstall(_ state: GameState) -> Bool {
+        guard let steam, steam != 0, steam != 228980, file == nil else { return false }
+        return state == .ready
+    }
     var featured: Bool { steam == 3241660 || steam == 3527290 }
     static let featuredGames = [Game(title: "R.E.P.O.", steam: 3241660), Game(title: "PEAK", steam: 3527290)]
 
@@ -46,12 +50,14 @@ enum GameState: Equatable {
 
 struct Manifest {
     let game: Game
+    let sizeOnDisk: Int64?
+    let transfer: SteamTransfer
     private let folder: String
     private let flags: UInt32
     private(set) var state: GameState = .available
     // Compile just once, even when the client rewrites several manifests at once.
     private static let fields = try! NSRegularExpression(
-        pattern: #"(?im)^[ \t]*"(appid|name|StateFlags|installdir)"[ \t]+"([^"\r\n]*)""#)
+        pattern: #"(?im)^[ \t]*"(appid|name|StateFlags|installdir|SizeOnDisk|BytesDownloaded|BytesToDownload|BytesStaged|BytesToStage)"[ \t]+"([^"\r\n]*)""#)
     init?(_ text: String, in library: URL) {
         var values = [String:String]()
         let source = text as NSString
@@ -59,13 +65,15 @@ struct Manifest {
             guard let match else { return }
             let key = source.substring(with:match.range(at:1)).lowercased()
             if values[key] == nil { values[key] = source.substring(with:match.range(at:2)) }
-            if values.count == 4 { stop.pointee = true }
+            if values.count == 9 { stop.pointee = true }
         }
         guard let id = UInt32(values["appid"] ?? ""), id > 0,
               let flags = UInt32(values["stateflags"] ?? ""),
               let folder = values["installdir"], !folder.isEmpty,
               !folder.contains("/"), folder != ".", folder != ".." else { return nil }
         game = Game(title: values["name"] ?? "Steam \(id)", steam: id)
+        sizeOnDisk = values["sizeondisk"].flatMap { Int64($0) }.flatMap { $0 > 0 ? $0 : nil }
+        transfer = SteamTransfer(values)
         self.folder = folder
         self.flags = flags
         refreshState(in:library)
@@ -74,9 +82,12 @@ struct Manifest {
         guard let id = game.steam else { return }
         let fm = FileManager.default
         let installed = library.appendingPathComponent("common",isDirectory:true).appendingPathComponent(folder,isDirectory:true)
-        if flags & 4 != 0 && fm.fileExists(atPath: installed.path) {
+        let downloading = fm.fileExists(atPath:library.appendingPathComponent("downloading/\(id)",isDirectory:true).path)
+        if flags & 0xFFFF00 != 0 || (downloading && transfer.incomplete) {
+            state = .installing
+        } else if flags & 4 != 0 && fm.fileExists(atPath: installed.path) {
             state = .ready
-        } else if flags & 0xFFFF00 != 0 || fm.fileExists(atPath: library.appendingPathComponent("downloading/\(id)",isDirectory:true).path) {
+        } else if downloading {
             state = .installing
         } else {
             state = .available
@@ -178,5 +189,60 @@ struct Library: Codable, Equatable {
             }
         }
         return states
+    }
+}
+
+// Steam writes both network and staging counters. A completed network transfer
+// can still have several GB of installation work left.
+struct SteamTransfer: Equatable {
+    enum Phase: String { case waiting = "준비 중", network = "다운로드", staging = "설치 중", finishing = "마무리 중" }
+    let phase: Phase
+    let done: Int64
+    let total: Int64
+    var speed: Double?
+    var fraction: Double? { total > 0 ? Double(done) / Double(total) : nil }
+    var incomplete: Bool { phase == .network || phase == .staging }
+    var remaining: Int? {
+        guard let speed, speed.isFinite, speed > 0, done < total else { return nil }
+        let seconds = ceil(Double(total-done)/speed)
+        return seconds < 864000 ? Int(seconds) : nil
+    }
+    init(_ fields:[String:String]) {
+        func count(_ key:String) -> Int64 { max(0, Int64(fields[key] ?? "") ?? 0) }
+        let all = count("bytestodownload"), got = count("bytesdownloaded")
+        let disk = count("bytestostage"), stored = count("bytesstaged")
+        if all > got {
+            phase = .network; total = all; done = got
+        } else if disk > stored {
+            phase = .staging; total = disk; done = stored
+        } else {
+            phase = max(all,disk) > 0 ? .finishing : .waiting
+            total = max(all,disk); done = total
+        }
+    }
+}
+
+struct TransferHistory {
+    private var samples = [String:(SteamTransfer,TimeInterval)]()
+    mutating func update(_ items:[Manifest], now:TimeInterval = ProcessInfo.processInfo.systemUptime) -> [String:SteamTransfer] {
+        var current = [String:SteamTransfer]()
+        for item in items where item.state == .installing {
+            let key = item.game.id
+            var value = item.transfer
+            if let (prev,time) = samples[key], prev.phase == value.phase, prev.total == value.total,
+               prev.done <= value.done, now > time, now-time < 25 {
+                if prev.done == value.done {
+                    if now-time <= 8 { value.speed = prev.speed }
+                    current[key] = value
+                    continue
+                }
+                let instant = Double(value.done-prev.done)/(now-time)
+                value.speed = prev.speed.map { 0.4 * $0 + 0.6 * instant } ?? instant
+            }
+            samples[key] = (value,now)
+            current[key] = value
+        }
+        samples = samples.filter { current[$0.key] != nil }
+        return current
     }
 }

@@ -5,10 +5,6 @@ enum MacSteam {
     static let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
     static let applications = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
     static let launcher = Runtime.root.appendingPathComponent("Client/Steam.app")
-    static var proton: URL {
-        let local = applications.appendingPathComponent("Proton-ish.app")
-        return FileManager.default.fileExists(atPath:local.path) ? local : URL(fileURLWithPath:"/Applications/Proton-ish.app")
-    }
     static let library = support.appendingPathComponent("Steam/steamapps")
     static let environment = support.appendingPathComponent("protonish")
     static var enabled: Bool {
@@ -32,14 +28,19 @@ enum MacSteam {
 
     // Recheck just the requested manifest on Play. Full discovery runs on refresh.
     static func state(for id:UInt32, in folder: URL = library) -> GameState {
+        manifest(for:id, in:folder)?.state ?? .available
+    }
+    static func manifest(for id:UInt32, in folder: URL) -> Manifest? {
         let url = folder.appendingPathComponent("appmanifest_\(id).acf")
-        guard let text = try? String(contentsOf:url, encoding:.utf8),
-              let match = Manifest(text, in:folder), match.game.steam == id else { return .available }
-        return match.state
+        guard let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]),
+              info.isRegularFile == true, info.isSymbolicLink != true,
+              let text = try? String(contentsOf:url, encoding:.utf8),
+              let match = Manifest(text, in:folder), match.game.steam == id else { return nil }
+        return match
     }
 
     enum Request: Equatable {
-        case library, details(UInt32), store(UInt32), install(UInt32), downloads, play(UInt32)
+        case library, details(UInt32), store(UInt32), install(UInt32), uninstall(UInt32), downloads, play(UInt32)
         var address: URL {
             let route: String
             switch self {
@@ -47,6 +48,7 @@ enum MacSteam {
             case .details(let id): route = "nav/games/details/\(id)"
             case .store(let id): route = "store/\(id)"
             case .install(let id): route = "install/\(id)"
+            case .uninstall(let id): route = "uninstall/\(id)"
             case .downloads: route = "open/downloads"
             case .play(let id): route = "run/\(id)"
             }
@@ -69,6 +71,31 @@ enum MacSteam {
             let folder = library.appendingPathComponent("compatdata/\(id)")
             return FileManager.default.fileExists(atPath:folder.path)
         }
+    }
+}
+
+// Steam owns the removal. Pin the prompt to the client and the on-disk game
+// identity, even when a user has given the shortcut a different title.
+struct SteamUninstall: Equatable {
+    let id: UInt32
+    let title: String
+    let bytes: Int64?
+    let useMac: Bool
+    var request: MacSteam.Request { .uninstall(id) }
+    var windowsCommand: Runtime.Command { .client(["--",request.address.absoluteString]) }
+    var description: String {
+        let client = useMac ? "Mac용 Steam" : "Windows용 Steam"
+        let size = bytes.map { " · " + ByteCountFormatter.string(fromByteCount:$0,countStyle:.file) } ?? ""
+        return "\(client)\(size)\n\nSteam에서 이 기기의 게임 파일을 삭제합니다. GameBridge에는 다시 설치할 수 있도록 카드가 남습니다. 로컬 저장 파일은 먼저 백업하세요."
+    }
+    init?(_ game:Game, useMac:Bool, in folder:URL) {
+        guard let id = game.steam, let item = MacSteam.manifest(for:id,in:folder),
+              game.canUninstall(item.state),
+              !FileManager.default.fileExists(atPath:folder.appendingPathComponent("downloading/\(id)").path) else { return nil }
+        self.id = id
+        self.useMac = useMac
+        title = item.game.title.isEmpty ? "Steam \(id)" : item.game.title
+        bytes = item.sizeOnDisk
     }
 }
 

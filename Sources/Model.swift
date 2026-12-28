@@ -5,12 +5,34 @@ import UniformTypeIdentifiers
 @MainActor final class Model: ObservableObject {
     @Published var library = Library()
     @Published var useMac = UserDefaults.standard.object(forKey: "useMacSteam") as? Bool ?? MacSteam.enabled {
-        didSet { UserDefaults.standard.set(useMac,forKey:"useMacSteam"); refresh() }
+        didSet { UserDefaults.standard.set(useMac,forKey:"useMacSteam"); history = TransferHistory(); refresh(force:true) }
     }
     @Published private(set) var macReady = false
     @Published private(set) var connected = false
     @Published private(set) var highball: HighballSettings.Store?
     private var manifestIndex = ManifestIndex()
+    private var history = TransferHistory()
+    let profiles = GameProfiles()
+    @Published var profileGame: Game?
+    @Published private(set) var canProfile = false
+    @Published private(set) var transfers = [String:SteamTransfer]()
+    @Published private(set) var sizes = [String:Int64]()
+    @Published private(set) var favorites = Set(UserDefaults.standard.stringArray(forKey:"GameBridge.favorites") ?? [])
+    func favorite(_ game:Game) {
+        if !favorites.insert(game.id).inserted { favorites.remove(game.id) }
+        UserDefaults.standard.set(favorites.sorted(),forKey:"GameBridge.favorites")
+    }
+    @discardableResult
+    func applyProfile(_ p:GameProfile, to game:Game) -> Bool {
+        guard let id = game.steam, useMac, let highball, profiles.supported, !installingMetal else { return false }
+        do {
+            try profiles.apply(p,id:id,global:highball.settings.limit.rawValue,experimental:customMetal)
+            return true
+        } catch {
+            failure = "\(game.title) 프로필을 적용하지 못했어요. Highball 설치와 기존 플러그인 설정을 확인해 주세요."
+            return false
+        }
+    }
     var clientTitle: String { useMac ? "Mac용 Steam" : "Windows용 Steam" }
     @Published var states: [String:GameState] = [:]
     @Published var notice = ""
@@ -18,7 +40,13 @@ import UniformTypeIdentifiers
     @Published var free = ""
     @Published var checking = false
     @Published var showAdd = false
+    @Published var showSetup = false
+    @Published var showProton = false
+    let engine = MetalEngine()
+    @Published private(set) var customMetal = false
+    @Published private(set) var installingMetal = false
     @Published var toRemove: Game?
+    @Published var toUninstall: SteamUninstall?
     @Published var filter = ""
     @Published private(set) var repoStatus = ""
     private var repoWatch: Task<Void,Never>?
@@ -35,9 +63,28 @@ import UniformTypeIdentifiers
             }
         }
         refresh()
+        showSetup = !SetupSession.local || (!macReady && !Runtime.installed)
+    }
+    func changeMetal(_ enabled:Bool) {
+        guard !installingMetal else { return }
+        installingMetal = true
+        let engine = engine
+        Task {
+            do {
+                try await Task.detached(priority:.userInitiated) { try engine.setEnabled(enabled) }.value
+                message(enabled ? "다음에 R.E.P.O.를 열면 전용 Metal 모듈을 사용합니다." : "R.E.P.O.를 다시 열면 기존 그래픽 모듈을 사용합니다.")
+            } catch {
+                failure = "Metal 모듈을 변경하지 못했습니다. Highball r29 설치와 Proton-ish 플러그인 설정을 확인하세요."
+            }
+            installingMetal = false
+            customMetal = engine.enabled
+            if let game = library.games.first(where:{$0.steam == 3241660}), profiles.value(3241660).meter {
+                applyProfile(profiles.value(3241660),to:game)
+            }
+        }
     }
     func refresh(force: Bool = false) {
-        if force { manifestIndex = ManifestIndex() }
+        if force { manifestIndex = ManifestIndex(); profiles.reload() }
         var next = library
         let enabled = MacSteam.enabled
         if connected != enabled { connected = enabled }
@@ -45,7 +92,18 @@ import UniformTypeIdentifiers
         if ready != macReady { macReady = ready }
         let store = useMac && ready ? HighballSettings.Store() : nil
         if highball != store { highball = store }
+        let supported = store != nil && profiles.supported
+        if canProfile != supported { canProfile = supported }
+        if !installingMetal {
+            let active = ready && useMac && engine.enabled
+            if active != customMetal { customMetal = active }
+        }
         let installed = useMac ? MacSteam.scan(games:next.games,index:&manifestIndex) : manifestIndex.scan(in: Runtime.apps)
+        let rates = history.update(installed)
+        if transfers != rates { transfers = rates }
+        var bytes = [String:Int64]()
+        for item in installed where item.state == .ready { bytes[item.game.id] = item.sizeOnDisk }
+        if sizes != bytes { sizes = bytes }
         let current = next.update(from: installed)
         if current != states { states = current }
         if next != library { library = next; save() }
@@ -60,7 +118,7 @@ import UniformTypeIdentifiers
             try store.save(settings)
             message("다음 실행부터 이 Highball 버전을 쓰는 모든 게임에 적용됩니다.")
         } catch {
-            failure = "Highball 설정을 저장하지 못했습니다. Proton-ish에 별도 설정이 있으면 그 앱에서 변경하세요."
+            failure = "Highball 설정을 저장하지 못했습니다. 기존 사용자 설정을 확인하세요."
         }
         highball = HighballSettings.Store()
     }
@@ -88,10 +146,42 @@ import UniformTypeIdentifiers
         message("\(game.title) 바로가기를 저장했습니다.")
     }
     func remove(_ game: Game) {
+        if favorites.contains(game.id) { favorite(game) }
+        if let id = game.steam, profiles.entries[String(id)] != nil, !installingMetal {
+            do { try profiles.remove(id) }
+            catch { failure = "기존 플러그인 설정이 변경되어 프로필을 유지했습니다." }
+        }
         library.remove(game)
         save()
         filter = ""
         message("목록에서만 삭제했습니다. 게임 파일은 그대로 남아 있습니다.")
+    }
+    private func uninstallTarget(_ game:Game) -> SteamUninstall? {
+        guard game.steam != 3241660 || (repoStatus.isEmpty && !installingMetal) else { return nil }
+        return SteamUninstall(game,useMac:useMac,in:useMac ? MacSteam.library : Runtime.apps)
+    }
+    func askToUninstall(_ game: Game) {
+        guard let target = uninstallTarget(game) else {
+            refresh(force:true)
+            failure = "설치 상태를 확인할 수 없거나 게임을 준비 중입니다. Steam에서 확인하고 다시 시도하세요."
+            return
+        }
+        toUninstall = target
+    }
+    func uninstall(_ target:SteamUninstall) {
+        guard let game = library.games.first(where:{ $0.steam == target.id }),
+              uninstallTarget(game) == target else {
+            refresh(force:true)
+            failure = "게임 설치 상태나 Steam 실행 방식이 바뀌어 삭제 요청을 취소했습니다."
+            return
+        }
+        guard Date().timeIntervalSince(lastLaunch) > 1.2 else {
+            message("Steam이 이전 요청을 처리 중입니다. 잠시 후 다시 시도하세요.")
+            return
+        }
+        let label = "\(target.title) 삭제를 요청했습니다. Steam에서 확인하세요."
+        if target.useMac { native(target.request,label:label) }
+        else { run(target.windowsCommand,label:label) }
     }
     func pickFile(replacing old: Game? = nil) {
         let panel = NSOpenPanel()
@@ -162,7 +252,7 @@ import UniformTypeIdentifiers
     }
     func native(_ request: MacSteam.Request, label: String) {
         guard MacSteam.enabled, MacSteam.engineInstalled else {
-            failure = "Mac용 Steam 연결을 확인하세요. 설정에서 Proton-ish를 열어 Steam과 Highball의 설치 상태를 확인할 수 있습니다."
+            failure = "설정 → Proton-ish 관리에서 Steam과 Highball 연결을 확인하세요."
             return
         }
         guard Date().timeIntervalSince(lastLaunch) > 1.2 else { return }
@@ -184,14 +274,16 @@ import UniformTypeIdentifiers
     }
     func play(_ game: Game) {
         if useMac, let id = game.steam {
-            if id == 3241660 && !repoStatus.isEmpty { return }
+            if id == 3241660 && (!repoStatus.isEmpty || installingMetal) { return }
             let state = MacSteam.state(for:id)
             if state != states[game.id] { states[game.id] = state }
             let label: String
             switch state {
             case .available, .missing: label = "Mac용 Steam에 \(game.title) 설치를 요청했어요. Steam에서 설치를 확인하세요."
             case .installing: label = "Steam 다운로드 목록을 여는 중입니다."
-            case .ready: label = "Mac용 Steam에 \(game.title) 실행을 요청했습니다."
+            case .ready:
+                if canProfile && !installingMetal { applyProfile(profiles.value(id),to:game) }
+                label = "Mac용 Steam에 \(game.title) 실행을 요청했습니다."
             }
             native(.action(for:id,state:state), label:label)
             return
@@ -209,6 +301,10 @@ import UniformTypeIdentifiers
             }
             run(cmd, label:text)
         } else { run(cmd, label:"\(game.title) 실행을 요청했습니다.", steam:false) }
+    }
+    func openDownloads() {
+        if useMac { native(.downloads,label:"Steam 다운로드 목록을 열었어요.") }
+        else { run(.client(["--","steam://open/downloads"]),label:"Steam 다운로드 목록을 열었어요.") }
     }
     func openSteam() {
         if useMac { native(.library, label:"Mac용 Steam 라이브러리를 여는 중입니다.") }
@@ -228,8 +324,7 @@ import UniformTypeIdentifiers
         if checking { return "DirectX 11을 확인하고 있습니다." }
         if !notice.isEmpty { return notice }
         if useMac {
-            if !connected { return "Steam 사본에 Proton-ish가 필요합니다. 설정에서 설치 안내를 여세요." }
-            if !macReady { return "Proton-ish에서 Highball의 Set Up을 누른 다음 새로고침하세요." }
+            if !connected || !macReady { return "설정에서 게임 실행 환경 설치를 눌러 Steam과 Highball을 연결하세요." }
             return "Mac용 Steam 계정을 사용합니다. 설치 버튼을 누른 뒤 Steam에서 다운로드를 확인하세요."
         }
         if library.games.contains(where: { $0.steam != nil && states[$0.id] == .ready }) {

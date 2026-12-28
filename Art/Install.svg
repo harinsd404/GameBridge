@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="344" viewBox="0 0 560 344">
+<defs>
+ <linearGradient id="sky" x1=".1" y1="1" x2=".86" y2="0"><stop stop-color="#d7faf4"/><stop offset=".52" stop-color="#f3fbfc"/><stop offset="1" stop-color="#e5edff"/></linearGradient>
+ <linearGradient id="edge" x1="0" x2="1" y1="0" y2="0"><stop stop-color="#67e2c0"/><stop offset="1" stop-color="#658ce3"/></linearGradient>
+</defs>
+<rect width="560" height="344" fill="url(#sky)"/>
+<g fill="none" stroke="url(#edge)" opacity=".42">
+ <path d="M-80 155C76 121 102 315 229 379M-80 146C83 112 110 303 249 379M-80 137C90 103 118 291 269 379M-80 128C97 94 126 279 289 379"/>
+ <path d="M633 150C481 105 468 297 351 374M633 142C473 97 460 289 331 374M633 134C465 89 452 281 311 374M633 126C457 81 444 273 291 374"/>
+</g>
+<g text-anchor="middle" font-family="Apple SD Gothic Neo, sans-serif">
+ <text x="280" y="52" font-size="27" font-weight="800" fill="#102140">GameBridge 설치</text>
+ <text x="280" y="81" font-weight="500" font-size="15" fill="#334c63">아래 아이콘을 두 번 클릭하세요</text>
+ <text x="280" y="314" font-weight="600" font-size="12" fill="#426078">Apple Silicon   ·   macOS 15+</text>
+</g>
+</svg>
